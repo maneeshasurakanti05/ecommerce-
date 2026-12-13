@@ -1,0 +1,6 @@
+{
+  "name": "Chandhamama Sarees & Dresses",
+  "description": "Mobile-friendly traditional Indian cloth boutique for sarees, chudidar material sets, and tops with online booking, order tracking, and store owner management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

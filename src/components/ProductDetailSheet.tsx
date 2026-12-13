@@ -6,6 +6,7 @@ import {
   MessageCircle,
   PackageCheck,
   Ruler,
+  Share2,
   ShoppingBag,
   Sparkles,
   X,
@@ -160,8 +161,10 @@ export function ProductDetailSheet({
   const reviewsSectionRef = useRef<HTMLElement | null>(null);
   const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
+  const [shareCopied, setShareCopied] = useState(false);
 
   useEffect(() => {
+    setShareCopied(false);
     if (!product) {
       setSelectedVariantId(null);
       setActiveSlideIndex(0);
@@ -308,14 +311,43 @@ export function ProductDetailSheet({
   const specPills = extractOutfitSpecs(product, lang, copy);
 
   const cleanWa = whatsappNumber.replace(/\D/g, '');
+  const waDigits = cleanWa.length === 10 ? `91${cleanWa}` : cleanWa;
   const outfitTitleForWa = selectedVariant
     ? `${product.title} — ${selectedVariant.name}`
     : product.title;
-  const waHref = cleanWa
-    ? `https://wa.me/${cleanWa.length === 10 ? `91${cleanWa}` : cleanWa}?text=${encodeURIComponent(
-        `Namaste! I am interested in "${outfitTitleForWa}" (₹${product.priceInr.toLocaleString('en-IN')}) from Chandhamama Sarees & Dresses.`,
-      )}`
-    : null;
+  const buildWaUrl = (message: string) =>
+    waDigits
+      ? `https://wa.me/${waDigits}?text=${encodeURIComponent(message)}`
+      : `https://wa.me/?text=${encodeURIComponent(message)}`;
+
+  const askWaHref = buildWaUrl(
+    `Namaste! I would like to ask about "${outfitTitleForWa}" (₹${product.priceInr.toLocaleString('en-IN')}) from Chandhamama Sarees & Dresses.`,
+  );
+  const restockWaHref = buildWaUrl(
+    `Namaste! "${outfitTitleForWa}" (₹${product.priceInr.toLocaleString('en-IN')}) is currently sold out / reserved. Could you please let me know when it will be restocked at Chandhamama Sarees & Dresses?`,
+  );
+
+  const handleShareOutfit = async () => {
+    const shareText = `${outfitTitleForWa} — ₹${product.priceInr.toLocaleString('en-IN')} at Chandhamama Sarees & Dresses`;
+    const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
+    try {
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        await navigator.share({
+          title: outfitTitleForWa,
+          text: shareText,
+          url: shareUrl,
+        });
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(`${shareText}\n${shareUrl}`.trim());
+        setShareCopied(true);
+        window.setTimeout(() => setShareCopied(false), 2200);
+      }
+    } catch {
+      // User dismissed native share sheet
+    }
+  };
 
   return (
     <div
@@ -657,28 +689,73 @@ export function ProductDetailSheet({
                 </button>
               </div>
 
-              {/* Mobile quick Book Now + WhatsApp inside body */}
-              <button
-                type="button"
-                disabled={activeAvailable <= 0}
-                onClick={() =>
-                  onBookNow(product.id, selectedVariant?.id ?? null)
-                }
-                className="md:hidden min-h-[44px] w-full px-4 py-2 rounded-xl border border-[#134E52]/40 dark:border-[#D4844A]/55 bg-[#EFE8DA]/80 dark:bg-[#0E2224] text-[#134E52] dark:text-[#D4844A] text-sm font-semibold flex items-center justify-center disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
-              >
-                {copy.bookNow}
-              </button>
+              {activeAvailable <= 0 ? (
+                <div className="p-3 rounded-xl bg-[#EFE8DA] dark:bg-[#0E2224] border border-[#B86B35]/55 dark:border-[#D4844A]/55 space-y-2.5">
+                  <p className="text-xs text-[#222629] dark:text-[#F5EFE6] leading-relaxed">
+                    {copy.soldOutRestockHint}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={restockWaHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-[#1A6356] hover:bg-[#144E44] text-[#FFFDF9] text-sm font-semibold flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap"
+                    >
+                      <MessageCircle className="w-4 h-4 shrink-0" />
+                      <span>{copy.requestRestockWhatsapp}</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => void handleShareOutfit()}
+                      className="min-h-[46px] px-3.5 rounded-xl border border-[#DFD3BE] dark:border-[#24474B] bg-[#FFFDF9] dark:bg-[#153033] text-[#222629] dark:text-[#F5EFE6] text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:border-[#B86B35] dark:hover:border-[#D4844A] transition-colors shrink-0"
+                    >
+                      {shareCopied ? (
+                        <Check className="w-4 h-4 text-[#1A6356] dark:text-[#7ED6C5]" />
+                      ) : (
+                        <Share2 className="w-4 h-4 text-[#134E52] dark:text-[#D4844A]" />
+                      )}
+                      <span>{shareCopied ? copy.shareCopied : copy.shareOutfit}</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Mobile quick Book Now inside body */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onBookNow(product.id, selectedVariant?.id ?? null)
+                    }
+                    className="md:hidden min-h-[44px] w-full px-4 py-2 rounded-xl border border-[#134E52]/40 dark:border-[#D4844A]/55 bg-[#EFE8DA]/80 dark:bg-[#0E2224] text-[#134E52] dark:text-[#D4844A] text-sm font-semibold flex items-center justify-center transition-colors"
+                  >
+                    {copy.bookNow}
+                  </button>
 
-              {waHref && (
-                <a
-                  href={waHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="min-h-[44px] w-full px-4 py-2 rounded-xl border border-[#DFD3BE] dark:border-[#24474B] bg-[#F8F4EC] dark:bg-[#0E2224] text-[#222629] dark:text-[#F5EFE6] text-sm font-medium flex items-center justify-center gap-2 hover:border-[#B86B35] dark:hover:border-[#D4844A] transition-colors"
-                >
-                  <MessageCircle className="w-4 h-4 text-[#1A6356] dark:text-[#7ED6C5]" />
-                  <span>{copy.whatsappShop}</span>
-                </a>
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={askWaHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border border-[#DFD3BE] dark:border-[#24474B] bg-[#F8F4EC] dark:bg-[#0E2224] text-[#222629] dark:text-[#F5EFE6] text-xs sm:text-sm font-medium flex items-center justify-center gap-2 hover:border-[#B86B35] dark:hover:border-[#D4844A] transition-colors"
+                    >
+                      <MessageCircle className="w-4 h-4 text-[#1A6356] dark:text-[#7ED6C5] shrink-0" />
+                      <span className="truncate">{copy.askAboutOutfitWhatsapp}</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => void handleShareOutfit()}
+                      aria-label={copy.shareOutfit}
+                      className="min-h-[44px] px-3.5 rounded-xl border border-[#DFD3BE] dark:border-[#24474B] bg-[#F8F4EC] dark:bg-[#0E2224] text-[#222629] dark:text-[#F5EFE6] text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 hover:border-[#B86B35] dark:hover:border-[#D4844A] transition-colors shrink-0"
+                    >
+                      {shareCopied ? (
+                        <Check className="w-4 h-4 text-[#1A6356] dark:text-[#7ED6C5]" />
+                      ) : (
+                        <Share2 className="w-4 h-4 text-[#134E52] dark:text-[#D4844A]" />
+                      )}
+                      <span>{shareCopied ? copy.shareCopied : copy.shareOutfit}</span>
+                    </button>
+                  </div>
+                </>
               )}
             </div>
           </div>
@@ -765,21 +842,33 @@ export function ProductDetailSheet({
             <span>{isWishlisted ? copy.savedWishlist : copy.wishlist}</span>
           </button>
 
-          <button
-            type="button"
-            disabled={remainingAddable <= 0}
-            onClick={() => onAddToCart(product.id, selectedVariant?.id ?? null)}
-            className="min-h-[48px] flex-1 px-4 rounded-xl bg-[#134E52] hover:bg-[#0E3C3F] dark:bg-[#2A8C92] dark:hover:bg-[#23777C] dark:border dark:border-[#D4844A]/45 text-[#FFFDF9] font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] transition-all whitespace-nowrap"
-          >
-            <ShoppingBag className="w-4 h-4 shrink-0" />
-            <span>
-              {remainingAddable <= 0
-                ? copy.reservedOrOut
-                : cartQty > 0
-                  ? `${copy.addToBag} (${cartQty})`
-                  : copy.addToBag}
-            </span>
-          </button>
+          {activeAvailable <= 0 ? (
+            <a
+              href={restockWaHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[48px] flex-1 px-4 rounded-xl bg-[#1A6356] hover:bg-[#144E44] text-[#FFFDF9] font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-all whitespace-nowrap"
+            >
+              <MessageCircle className="w-4 h-4 shrink-0" />
+              <span>{copy.requestRestockWhatsapp}</span>
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled={remainingAddable <= 0}
+              onClick={() => onAddToCart(product.id, selectedVariant?.id ?? null)}
+              className="min-h-[48px] flex-1 px-4 rounded-xl bg-[#134E52] hover:bg-[#0E3C3F] dark:bg-[#2A8C92] dark:hover:bg-[#23777C] dark:border dark:border-[#D4844A]/45 text-[#FFFDF9] font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] transition-all whitespace-nowrap"
+            >
+              <ShoppingBag className="w-4 h-4 shrink-0" />
+              <span>
+                {remainingAddable <= 0
+                  ? copy.reservedOrOut
+                  : cartQty > 0
+                    ? `${copy.addToBag} (${cartQty})`
+                    : copy.addToBag}
+              </span>
+            </button>
+          )}
         </div>
       </div>
     </div>

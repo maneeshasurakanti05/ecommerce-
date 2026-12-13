@@ -235,6 +235,18 @@ export const UI_COPY: Record<
     alreadyReviewedBadge: string;
     trackToReviewAction: string;
     deliveredReviewUnlockedNote: string;
+    askAboutOutfitWhatsapp: string;
+    requestRestockWhatsapp: string;
+    shareOutfit: string;
+    shareCopied: string;
+    sortNewest: string;
+    sortPriceLow: string;
+    sortPriceHigh: string;
+    inStockOnlyLabel: string;
+    estimatedTotalLabel: string;
+    staleCartNotice: string;
+    adjustToAvailableBtn: (avail: number) => string;
+    soldOutRestockHint: string;
   }
 > = {
   en: {
@@ -449,6 +461,21 @@ export const UI_COPY: Record<
     trackToReviewAction: 'Received your order? Track Bookings to Review',
     deliveredReviewUnlockedNote:
       'Order Delivered / Received — you can review each outfit below.',
+    askAboutOutfitWhatsapp: 'Ask About This Outfit on WhatsApp',
+    requestRestockWhatsapp: 'Request Restock on WhatsApp',
+    shareOutfit: 'Share',
+    shareCopied: 'Copied!',
+    sortNewest: 'Sort: Newest',
+    sortPriceLow: 'Price: Low to High',
+    sortPriceHigh: 'Price: High to Low',
+    inStockOnlyLabel: 'In Stock Only',
+    estimatedTotalLabel: 'Estimated Total',
+    staleCartNotice:
+      'Availability changed for an item in your bag. Please adjust or remove sold-out pieces before booking.',
+    adjustToAvailableBtn: (avail: number) =>
+      avail <= 0 ? 'Remove sold-out item' : `Adjust to ${avail}`,
+    soldOutRestockHint:
+      'This shade is currently sold out or held for 24 hours. Message us on WhatsApp to request a restock.',
   },
   te: {
     storeName: 'చందమామ చీరలు & డ్రెస్సులు',
@@ -660,5 +687,20 @@ export const UI_COPY: Record<
     trackToReviewAction: 'మీ ఆర్డర్ అందిందా? సమీక్ష రాయడానికి బుకింగ్ ట్రాక్ చేయండి',
     deliveredReviewUnlockedNote:
       'ఆర్డర్ డెలివరీ అయింది — దిగువన ఉన్న ప్రతి వస్త్రానికి సమీక్ష రాయవచ్చు.',
+    askAboutOutfitWhatsapp: 'ఈ వస్త్రం గురించి వాట్సాప్‌లో అడగండి',
+    requestRestockWhatsapp: 'రీస్టాక్ కోసం వాట్సాప్‌లో అడగండి',
+    shareOutfit: 'షేర్',
+    shareCopied: 'కాపీ అయింది!',
+    sortNewest: 'క్రమం: కొత్తవి',
+    sortPriceLow: 'ధర: తక్కువ నుండి ఎక్కువ',
+    sortPriceHigh: 'ధర: ఎక్కువ నుండి తక్కువ',
+    inStockOnlyLabel: 'స్టాక్ ఉన్నవి మాత్రమే',
+    estimatedTotalLabel: 'అంచనా మొత్తం',
+    staleCartNotice:
+      'మీ బ్యాగ్‌లోని వస్త్రం స్టాక్ మారింది. బుకింగ్ ముందు దయచేసి పరిమాణం సరిచేయండి లేదా తీసివేయండి.',
+    adjustToAvailableBtn: (avail: number) =>
+      avail <= 0 ? 'స్టాక్ లేనిది తీసివేయండి' : `${avail} పీసులకు మార్చండి`,
+    soldOutRestockHint:
+      'ఈ రంగు ప్రస్తుతం స్టాక్ లేదు లేదా 24 గంటల హోల్డ్‌లో ఉంది. రీస్టాక్ అడగడానికి వాట్సాప్‌లో మెసేజ్ చేయండి.',
   },
 };

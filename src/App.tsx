@@ -85,6 +85,7 @@ const DEFAULT_SETTINGS: PublicSettings = {
 };
 
 type PriceFilter = 'All' | 'under1500' | '1500to4000' | 'above4000';
+type SortOption = 'newest' | 'price_asc' | 'price_desc';
 const CATEGORIES: ('All' | ProductCategory)[] = [
   'All',
   'Sarees',
@@ -123,6 +124,8 @@ export default function App() {
   >('All');
   const [fabricFilter, setFabricFilter] = useState<FabricFilter>('All');
   const [priceFilter, setPriceFilter] = useState<PriceFilter>('All');
+  const [sortBy, setSortBy] = useState<SortOption>('newest');
+  const [inStockOnly, setInStockOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [marqueePaused, setMarqueePaused] = useState(false);
 
@@ -433,14 +436,36 @@ export default function App() {
       if (priceFilter === 'above4000' && p.priceInr <= 4000) {
         return false;
       }
+      if (inStockOnly && p.availableQuantity <= 0) {
+        return false;
+      }
       if (!q) return true;
       return haystack.includes(q);
     });
-  }, [products, selectedCategory, fabricFilter, priceFilter, searchQuery]);
+  }, [
+    products,
+    selectedCategory,
+    fabricFilter,
+    priceFilter,
+    inStockOnly,
+    searchQuery,
+  ]);
+
+  const sortedFilteredProducts = useMemo(() => {
+    if (sortBy === 'price_asc') {
+      return [...filteredProducts].sort((a, b) => a.priceInr - b.priceInr);
+    }
+    if (sortBy === 'price_desc') {
+      return [...filteredProducts].sort((a, b) => b.priceInr - a.priceInr);
+    }
+    return filteredProducts;
+  }, [filteredProducts, sortBy]);
 
   const hasSubFilters =
     fabricFilter !== 'All' ||
     priceFilter !== 'All' ||
+    inStockOnly ||
+    sortBy !== 'newest' ||
     searchQuery.trim() !== '';
 
   const scrollRow = (
@@ -603,11 +628,46 @@ export default function App() {
   };
 
   const toggleWishlist = (productId: number) => {
+    const wasSaved = wishlistIds.includes(productId);
+    const action: 'add' | 'remove' = wasSaved ? 'remove' : 'add';
+
     setWishlistIds((prev) =>
-      prev.includes(productId)
-        ? prev.filter((id) => id !== productId)
-        : [productId, ...prev],
+      wasSaved ? prev.filter((id) => id !== productId) : [productId, ...prev],
     );
+    setProducts((prev) =>
+      prev.map((prod) =>
+        prod.id === productId
+          ? {
+              ...prod,
+              wishlistCount: Math.max(
+                0,
+                (prod.wishlistCount ?? 0) + (wasSaved ? -1 : 1),
+              ),
+            }
+          : prod,
+      ),
+    );
+
+    void fetch(`/api/products/${productId}/wishlist`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && typeof data.wishlistCount === 'number') {
+          setProducts((prev) =>
+            prev.map((prod) =>
+              prod.id === productId
+                ? { ...prod, wishlistCount: data.wishlistCount }
+                : prod,
+            ),
+          );
+        }
+      })
+      .catch(() => {
+        // Keep local wishlist smooth even if network temporarily drops
+      });
   };
 
   const handleMoveWishlistToBag = (productId: number) => {
@@ -1162,6 +1222,30 @@ export default function App() {
                       {copy.filterPriceAbove4000}
                     </option>
                   </select>
+
+                  <select
+                    aria-label={copy.sortNewest}
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as SortOption)}
+                    className="w-full md:w-auto min-h-[42px] sm:min-h-[40px] rounded-full border border-[#DFD3BE] dark:border-[#24474B] bg-[#FFFDF9] dark:bg-[#153033] px-3.5 text-base sm:text-xs font-semibold text-[#222629] dark:text-[#F5EFE6] focus:outline-none focus:border-[#134E52] dark:focus:border-[#D4844A]"
+                  >
+                    <option value="newest">{copy.sortNewest}</option>
+                    <option value="price_asc">{copy.sortPriceLow}</option>
+                    <option value="price_desc">{copy.sortPriceHigh}</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    aria-pressed={inStockOnly}
+                    onClick={() => setInStockOnly((v) => !v)}
+                    className={`w-full md:w-auto min-h-[42px] sm:min-h-[40px] px-3.5 rounded-full border text-xs font-semibold transition-colors whitespace-nowrap ${
+                      inStockOnly
+                        ? 'bg-[#134E52] dark:bg-[#2A8C92] border-[#134E52] dark:border-[#D4844A]/55 text-[#FFFDF9]'
+                        : 'bg-[#FFFDF9] dark:bg-[#153033] border-[#DFD3BE] dark:border-[#24474B] text-[#222629] dark:text-[#F5EFE6] hover:border-[#B86B35] dark:hover:border-[#D4844A]'
+                    }`}
+                  >
+                    {copy.inStockOnlyLabel}
+                  </button>
                 </div>
 
                 {hasSubFilters && (
@@ -1170,6 +1254,8 @@ export default function App() {
                     onClick={() => {
                       setFabricFilter('All');
                       setPriceFilter('All');
+                      setSortBy('newest');
+                      setInStockOnly(false);
                       setSearchQuery('');
                     }}
                     className="min-h-[38px] px-3.5 rounded-full border border-[#B86B35] dark:border-[#D4844A] bg-[#EFE8DA] dark:bg-[#153033] text-xs font-semibold text-[#134E52] dark:text-[#D4844A] hover:bg-[#E5DAC5] dark:hover:bg-[#1C3D41] transition-colors whitespace-nowrap"
@@ -1223,7 +1309,7 @@ export default function App() {
                   Retry
                 </button>
               </div>
-            ) : filteredProducts.length === 0 ? (
+            ) : sortedFilteredProducts.length === 0 ? (
               <div className="p-10 rounded-2xl border border-[#DFD3BE] dark:border-[#24474B] bg-[#FFFDF9] dark:bg-[#153033] text-center space-y-3">
                 <p className="font-display text-2xl font-semibold text-[#222629] dark:text-[#F5EFE6]">
                   {copy.noOutfitsFound}
@@ -1237,6 +1323,8 @@ export default function App() {
                     setSelectedCategory('All');
                     setFabricFilter('All');
                     setPriceFilter('All');
+                    setSortBy('newest');
+                    setInStockOnly(false);
                     setSearchQuery('');
                   }}
                   className="min-h-[44px] px-5 rounded-xl bg-[#134E52] hover:bg-[#0E3C3F] dark:bg-[#2A8C92] dark:hover:bg-[#23777C] dark:border dark:border-[#D4844A]/45 text-[#FFFDF9] text-sm font-semibold"
@@ -1246,7 +1334,7 @@ export default function App() {
               </div>
             ) : (
               <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
-                {filteredProducts.map((product) => (
+                {sortedFilteredProducts.map((product) => (
                   <BoutiqueProductCard
                     key={product.id}
                     product={product}

@@ -329,14 +329,24 @@ export function BoutiqueProductCard({
           >
             {copy.viewDetails}
           </button>
-          <button
-            type="button"
-            disabled={!canAddMore}
-            onClick={() => onAddToCart(product.id, selectedVariant?.id ?? null)}
-            className="min-h-[44px] px-4 rounded-xl bg-[#134E52] hover:bg-[#0E3C3F] dark:bg-[#2A8C92] dark:hover:bg-[#23777C] dark:border dark:border-[#D4844A]/45 text-[#FFFDF9] text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
-          >
-            {qtyInBag > 0 ? copy.qtyInBag(qtyInBag) : copy.addToBag}
-          </button>
+          {activeAvailable <= 0 ? (
+            <button
+              type="button"
+              onClick={() => onSelect(product, selectedVariant?.id ?? null)}
+              className="min-h-[44px] px-3.5 rounded-xl bg-[#1A6356] hover:bg-[#144E44] text-[#FFFDF9] text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+            >
+              {lang === 'te' ? 'రీస్టాక్' : 'Restock'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!canAddMore}
+              onClick={() => onAddToCart(product.id, selectedVariant?.id ?? null)}
+              className="min-h-[44px] px-4 rounded-xl bg-[#134E52] hover:bg-[#0E3C3F] dark:bg-[#2A8C92] dark:hover:bg-[#23777C] dark:border dark:border-[#D4844A]/45 text-[#FFFDF9] text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
+            >
+              {qtyInBag > 0 ? copy.qtyInBag(qtyInBag) : copy.addToBag}
+            </button>
+          )}
         </div>
       )}
     </article>

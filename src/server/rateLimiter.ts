@@ -117,3 +117,29 @@ export const reviewSubmissionRateLimit = (
   reviewIpBuckets.set(ip, { timestamps });
   next();
 };
+
+const wishlistIpBuckets = new Map<string, WindowBucket>();
+
+export const wishlistActionRateLimit = (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): void => {
+  const ip = getClientIp(req);
+  const now = Date.now();
+  const windowMs = 10 * 60 * 1000;
+  const cutoff = now - windowMs;
+  const timestamps = pruneBucket(wishlistIpBuckets.get(ip)?.timestamps || [], cutoff);
+
+  if (timestamps.length >= 80) {
+    res.status(429).json({
+      error: 'Too many wishlist updates. Please wait a moment.',
+    });
+    return;
+  }
+
+  timestamps.push(now);
+  wishlistIpBuckets.set(ip, { timestamps });
+  next();
+};
+

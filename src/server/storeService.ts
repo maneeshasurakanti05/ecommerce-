@@ -1353,9 +1353,59 @@ export async function getOwnerDashboardData() {
       items: itemsByBooking.get(booking.id) ?? [],
     }));
 
-    const newBookingsCount = enrichedBookings.filter(
-      (b) => b.status === 'Pending' && new Date(b.expiresAt).getTime() > now.getTime(),
-    ).length;
+    const istDayFormatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    const todayIst = istDayFormatter.format(now);
+
+    const allBookingStatsRows = await db
+      .select({
+        status: bookings.status,
+        totalAmountInr: bookings.totalAmountInr,
+        createdAt: bookings.createdAt,
+        expiresAt: bookings.expiresAt,
+      })
+      .from(bookings);
+
+    let todayOrdersCount = 0;
+    let confirmedRevenueInr = 0;
+    let pendingHoldsCount = 0;
+    for (const row of allBookingStatsRows) {
+      if (istDayFormatter.format(row.createdAt) === todayIst) {
+        todayOrdersCount += 1;
+      }
+      if (
+        row.status === 'Confirmed' ||
+        row.status === 'Delivered / Received' ||
+        row.status === 'Completed'
+      ) {
+        confirmedRevenueInr += Number(row.totalAmountInr) || 0;
+      }
+      if (row.status === 'Pending' && row.expiresAt.getTime() > now.getTime()) {
+        pendingHoldsCount += 1;
+      }
+    }
+
+    const mostWishlisted = [...enrichedProducts]
+      .filter((p) => p.isActive && (Number(p.wishlistCount) || 0) > 0)
+      .sort((a, b) => {
+        const diff = (Number(b.wishlistCount) || 0) - (Number(a.wishlistCount) || 0);
+        if (diff !== 0) return diff;
+        return a.id - b.id;
+      })
+      .slice(0, 5)
+      .map((p) => ({
+        id: p.id,
+        title: p.title,
+        category: p.category as ProductCategory,
+        wishlistCount: Number(p.wishlistCount) || 0,
+        availableQuantity: p.availableQuantity,
+      }));
+
+    const newBookingsCount = pendingHoldsCount;
 
     const settingsRows = await db
       .select()
@@ -1368,6 +1418,12 @@ export async function getOwnerDashboardData() {
 
     return {
       newBookingsCount,
+      summary: {
+        todayOrdersCount,
+        confirmedRevenueInr,
+        pendingHoldsCount,
+        mostWishlisted,
+      },
       bookings: enrichedBookings,
       products: enrichedProducts,
       settings: {
@@ -1380,6 +1436,39 @@ export async function getOwnerDashboardData() {
   } catch (error) {
     console.error('Database error in getOwnerDashboardData:', error);
     throw new Error('Failed to load Owner Studio data.', { cause: error });
+  }
+}
+
+export async function recordAnonymousWishlistToggle(
+  productId: number,
+  action: 'add' | 'remove',
+) {
+  await ensureStarterCatalogAndSettings();
+  const delta = action === 'add' ? 1 : -1;
+  try {
+    const updated = await db
+      .update(products)
+      .set({
+        wishlistCount: sql`GREATEST(0, ${products.wishlistCount} + ${delta})`,
+      })
+      .where(and(eq(products.id, productId), eq(products.isActive, true)))
+      .returning({
+        id: products.id,
+        wishlistCount: products.wishlistCount,
+      });
+
+    if (!updated[0]) {
+      throw new ValidationError('Outfit not found.');
+    }
+
+    return {
+      productId: updated[0].id,
+      wishlistCount: Number(updated[0].wishlistCount) || 0,
+    };
+  } catch (error) {
+    if (error instanceof ValidationError) throw error;
+    console.error('Database error in recordAnonymousWishlistToggle:', error);
+    throw new Error('Failed to update wishlist count.', { cause: error });
   }
 }
 
@@ -1541,6 +1630,172 @@ export async function deleteOrArchiveOwnerProduct(productId: number) {
     console.error('Database error in deleteOrArchiveOwnerProduct:', error);
     throw new Error('Failed to remove product.', { cause: error });
   }
+}
+
+export interface QuickStockAdjustInput {
+  colorVariantId?: string | null;
+  delta?: number;
+  markSoldOut?: boolean;
+}
+
+export async function adjustOwnerProductQuickStock(
+  productId: number,
+  input: QuickStockAdjustInput,
+) {
+  return db.transaction(async (tx) => {
+    const now = new Date();
+    await expireStaleBookings(tx);
+
+    const lockedResult = await tx.execute(
+      sql`SELECT id, title, stock_quantity, color_variants FROM products WHERE id = ${productId} FOR UPDATE`,
+    );
+    const row = lockedResult.rows[0] as
+      | {
+          id: number;
+          title: string;
+          stock_quantity: number;
+          color_variants: ProductColorVariantStored[] | null;
+        }
+      | undefined;
+
+    if (!row) {
+      throw new ValidationError('Outfit not found.');
+    }
+
+    const reservedRows = await tx
+      .select({
+        colorVariantId: bookingItems.colorVariantId,
+        reservedQty: sql<number>`COALESCE(SUM(${bookingItems.quantity}), 0)::int`,
+      })
+      .from(bookingItems)
+      .innerJoin(bookings, eq(bookingItems.bookingId, bookings.id))
+      .where(
+        and(
+          eq(bookingItems.productId, productId),
+          eq(bookings.status, 'Pending'),
+          gt(bookings.expiresAt, now),
+        ),
+      )
+      .groupBy(bookingItems.colorVariantId);
+
+    const variantReservedMap = new Map<string, number>();
+    let totalReserved = 0;
+    for (const r of reservedRows) {
+      totalReserved += r.reservedQty;
+      if (r.colorVariantId) {
+        variantReservedMap.set(
+          r.colorVariantId,
+          (variantReservedMap.get(r.colorVariantId) ?? 0) + r.reservedQty,
+        );
+      }
+    }
+
+    const rawVariants = Array.isArray(row.color_variants)
+      ? row.color_variants.map((v) => ({ ...v }))
+      : [];
+
+    const markSoldOut = Boolean(input.markSoldOut);
+    const delta = Number.isFinite(Number(input.delta))
+      ? Math.round(Number(input.delta))
+      : 0;
+
+    if (!markSoldOut && (delta === 0 || Math.abs(delta) > 50)) {
+      throw new ValidationError('Provide a valid stock change.');
+    }
+
+    if (rawVariants.length > 0) {
+      const targetId =
+        typeof input.colorVariantId === 'string'
+          ? input.colorVariantId.trim()
+          : '';
+      const targetVariant = rawVariants.find((v) => v.id === targetId);
+      if (!targetVariant) {
+        throw new ValidationError('Please select a valid color shade to update.');
+      }
+
+      const vReserved = variantReservedMap.get(targetVariant.id) ?? 0;
+      const currentQty = Math.max(0, Number(targetVariant.stockQuantity) || 0);
+      const nextQty = markSoldOut ? vReserved : currentQty + delta;
+
+      if (nextQty < vReserved) {
+        throw new ConflictError(
+          `Cannot reduce "${targetVariant.name}" below ${vReserved} active 24h hold(s). Cancel or confirm pending bookings first.`,
+        );
+      }
+      if (nextQty < 0 || nextQty > 1000) {
+        throw new ValidationError(
+          `Stock for "${targetVariant.name}" must be between 0 and 1000.`,
+        );
+      }
+
+      targetVariant.stockQuantity = nextQty;
+      const nextTotalStock = rawVariants.reduce(
+        (sum, v) => sum + Number(v.stockQuantity),
+        0,
+      );
+
+      const updatedRows = await tx
+        .update(products)
+        .set({
+          stockQuantity: nextTotalStock,
+          colorVariants: rawVariants,
+          updatedAt: now,
+        })
+        .where(eq(products.id, productId))
+        .returning();
+
+      const updated = updatedRows[0];
+      const enrichedVariants = rawVariants.map((v) => {
+        const vr = variantReservedMap.get(v.id) ?? 0;
+        return {
+          ...v,
+          reservedQuantity: vr,
+          availableQuantity: Math.max(0, Number(v.stockQuantity) - vr),
+        };
+      });
+      const totalAvailable = enrichedVariants.reduce(
+        (sum, v) => sum + v.availableQuantity,
+        0,
+      );
+
+      return {
+        ...updated,
+        stockQuantity: nextTotalStock,
+        reservedQuantity: totalReserved,
+        availableQuantity: totalAvailable,
+        colorVariants: enrichedVariants,
+      };
+    }
+
+    const currentStock = Math.max(0, Number(row.stock_quantity) || 0);
+    const nextStock = markSoldOut ? totalReserved : currentStock + delta;
+
+    if (nextStock < totalReserved) {
+      throw new ConflictError(
+        `Cannot reduce stock below ${totalReserved} active 24h hold(s). Cancel or confirm pending bookings first.`,
+      );
+    }
+    if (nextStock < 0 || nextStock > 1000) {
+      throw new ValidationError('Stock quantity must be between 0 and 1000.');
+    }
+
+    const updatedRows = await tx
+      .update(products)
+      .set({
+        stockQuantity: nextStock,
+        updatedAt: now,
+      })
+      .where(eq(products.id, productId))
+      .returning();
+
+    const updated = updatedRows[0];
+    return {
+      ...updated,
+      colorVariants: [],
+      reservedQuantity: totalReserved,
+      availableQuantity: Math.max(0, nextStock - totalReserved),
+    };
+  });
 }
 
 export async function updateOwnerBookingStatus(

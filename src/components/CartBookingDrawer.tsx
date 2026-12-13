@@ -110,6 +110,21 @@ export function CartBookingDrawer({
     (sum, item) => sum + item.product.priceInr * item.quantity,
     0,
   );
+  const hasStaleStockIssue = detailedItems.some(
+    (item) => item.maxAvailable <= 0 || item.quantity > item.maxAvailable,
+  );
+  const matchedDeliveryAreaRule =
+    deliveryMode === 'Home Delivery' && deliveryArea.trim()
+      ? settings.deliveryAreas.find(
+          (area) =>
+            area.name.trim().toLowerCase() === deliveryArea.trim().toLowerCase(),
+        )
+      : undefined;
+  const estimatedDeliveryCharge =
+    deliveryMode === 'Home Delivery'
+      ? Math.max(0, Number(matchedDeliveryAreaRule?.chargeInr || 0))
+      : 0;
+  const estimatedGrandTotal = clientSubtotal + estimatedDeliveryCharge;
 
   const cleanWa = settings.whatsappNumber.replace(/\D/g, '');
   const buildWhatsappHref = (summaryText: string) => {
@@ -388,6 +403,34 @@ export function CartBookingDrawer({
                       <p className="text-xs sm:text-sm font-bold text-[#134E52] dark:text-[#D4844A] tabular-nums mt-0.5">
                         ₹{(item.product.priceInr * item.quantity).toLocaleString('en-IN')}
                       </p>
+                      {(item.maxAvailable <= 0 ||
+                        item.quantity > item.maxAvailable) && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] font-semibold text-[#A84A28] dark:text-[#F2A388]">
+                            {item.maxAvailable <= 0
+                              ? copy.reservedOrOut
+                              : copy.inStockPieces(item.maxAvailable)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              item.maxAvailable <= 0
+                                ? onRemoveItem(
+                                    item.product.id,
+                                    item.colorVariantId,
+                                  )
+                                : onUpdateQty(
+                                    item.product.id,
+                                    item.maxAvailable,
+                                    item.colorVariantId,
+                                  )
+                            }
+                            className="text-[11px] font-semibold text-[#134E52] dark:text-[#D4844A] underline"
+                          >
+                            {copy.adjustToAvailableBtn(item.maxAvailable)}
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-0.5 shrink-0">
@@ -599,20 +642,49 @@ export function CartBookingDrawer({
           )}
         </div>
 
-        {/* Sticky Footer: Subtotal + Highlighted Confirm 24-Hour Reservation + Prominent WhatsApp */}
+        {/* Sticky Footer: Subtotal + Delivery Fee Preview + Confirm 24-Hour Reservation + Prominent WhatsApp */}
         {detailedItems.length > 0 && !receipt && (
           <div className="p-4 sm:p-5 pb-[calc(1rem+env(safe-area-inset-bottom))] border-t border-[#DFD3BE] dark:border-[#24474B] bg-[#F8F4EC] dark:bg-[#0E2224] space-y-2.5 shrink-0">
-            <div className="flex items-center justify-between">
-              <span className="text-xs sm:text-sm text-[#555E63] dark:text-[#B5C7C4]">{copy.subtotal}</span>
-              <span className="text-lg font-bold text-[#134E52] dark:text-[#D4844A] tabular-nums">
-                ₹{clientSubtotal.toLocaleString('en-IN')}
-              </span>
+            {hasStaleStockIssue && (
+              <p className="p-2.5 rounded-xl bg-[#A84A28]/10 dark:bg-[#A84A28]/25 border border-[#A84A28]/30 dark:border-[#F2A388]/35 text-[11px] font-medium text-[#A84A28] dark:text-[#F2A388]">
+                {copy.staleCartNotice}
+              </p>
+            )}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-xs sm:text-sm text-[#555E63] dark:text-[#B5C7C4]">
+                  {copy.subtotal}
+                </span>
+                <span className="text-sm sm:text-base font-bold text-[#134E52] dark:text-[#D4844A] tabular-nums">
+                  ₹{clientSubtotal.toLocaleString('en-IN')}
+                </span>
+              </div>
+              {deliveryMode === 'Home Delivery' && matchedDeliveryAreaRule && (
+                <>
+                  <div className="flex items-center justify-between text-xs text-[#555E63] dark:text-[#B5C7C4]">
+                    <span>
+                      {copy.deliveryChargeLabel} ({matchedDeliveryAreaRule.name})
+                    </span>
+                    <span className="tabular-nums">
+                      ₹{estimatedDeliveryCharge.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-1 border-t border-[#DFD3BE]/70 dark:border-[#24474B]">
+                    <span className="text-xs sm:text-sm font-semibold text-[#222629] dark:text-[#F5EFE6]">
+                      {copy.estimatedTotalLabel}
+                    </span>
+                    <span className="text-lg font-bold text-[#134E52] dark:text-[#D4844A] tabular-nums">
+                      ₹{estimatedGrandTotal.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
 
             <button
               type="submit"
               form="booking-form"
-              disabled={submitting}
+              disabled={submitting || hasStaleStockIssue}
               className="w-full min-h-[50px] rounded-xl bg-[#134E52] hover:bg-[#0E3C3F] dark:bg-[#2A8C92] dark:hover:bg-[#23777C] dark:border dark:border-[#D4844A]/45 text-[#FFFDF9] font-semibold text-sm sm:text-base disabled:opacity-60 active:scale-[0.99] transition-all shadow-sm"
             >
               {submitting ? '...' : copy.confirmBookingBtn}

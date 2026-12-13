@@ -9,8 +9,10 @@ import {
   getClientIp,
   reviewSubmissionRateLimit,
   trackBookingRateLimit,
+  wishlistActionRateLimit,
 } from './src/server/rateLimiter.ts';
 import {
+  adjustOwnerProductQuickStock,
   ConflictError,
   createBookingTransactional,
   createOwnerProduct,
@@ -22,6 +24,7 @@ import {
   getPublicReviewsAndSummary,
   getPublicSettings,
   normalizeIndianPhone,
+  recordAnonymousWishlistToggle,
   syncOwnerUser,
   trackBookingsLookup,
   updateOwnerBookingStatus,
@@ -53,6 +56,30 @@ async function startServer() {
       const message =
         error instanceof Error ? error.message : 'Failed to load storefront.';
       res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/products/:id/wishlist', wishlistActionRateLimit, async (req, res) => {
+    const productId = Number(req.params.id);
+    if (!Number.isInteger(productId) || productId <= 0) {
+      res.status(400).json({ error: 'Invalid outfit ID.' });
+      return;
+    }
+    const rawAction = req.body?.action;
+    if (rawAction !== 'add' && rawAction !== 'remove') {
+      res.status(400).json({ error: 'Wishlist action must be add or remove.' });
+      return;
+    }
+    try {
+      const result = await recordAnonymousWishlistToggle(productId, rawAction);
+      res.json(result);
+    } catch (error) {
+      if (error instanceof ValidationError) {
+        res.status(404).json({ error: error.message });
+        return;
+      }
+      console.error('Wishlist endpoint error:', error);
+      res.status(500).json({ error: 'Could not update wishlist count.' });
     }
   });
 
@@ -341,6 +368,35 @@ async function startServer() {
         return;
       }
       res.status(500).json({ error: 'Failed to update outfit.' });
+    }
+  });
+
+  app.patch('/api/owner/products/:id/stock', requireOwner, async (req, res) => {
+    const productId = Number(req.params.id);
+    if (!Number.isInteger(productId) || productId <= 0) {
+      res.status(400).json({ error: 'Invalid outfit ID.' });
+      return;
+    }
+    try {
+      const body = req.body ?? {};
+      const updated = await adjustOwnerProductQuickStock(productId, {
+        colorVariantId:
+          typeof body.colorVariantId === 'string' ? body.colorVariantId : null,
+        delta: body.delta !== undefined ? Number(body.delta) : undefined,
+        markSoldOut: Boolean(body.markSoldOut),
+      });
+      res.json({ product: updated });
+    } catch (error) {
+      if (error instanceof ConflictError) {
+        res.status(409).json({ error: error.message });
+        return;
+      }
+      if (error instanceof ValidationError) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+      console.error('Quick stock update error:', error);
+      res.status(500).json({ error: 'Failed to update stock.' });
     }
   });
 

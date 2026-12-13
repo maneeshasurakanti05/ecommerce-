@@ -27,6 +27,7 @@ export interface Product {
   drapeVideoUrl: string | null;
   isActive: boolean;
   createdAt?: string;
+  wishlistCount?: number;
   averageRating?: number;
   reviewCount?: number;
 }
@@ -126,4 +127,19 @@ export interface BookingRecord {
   expiresAt: string;
   createdAt: string;
   items: BookingItemSnapshot[];
+}
+
+export interface MostWishlistedProductSummary {
+  id: number;
+  title: string;
+  category: ProductCategory;
+  wishlistCount: number;
+  availableQuantity: number;
+}
+
+export interface OwnerStoreSummary {
+  todayOrdersCount: number;
+  confirmedRevenueInr: number;
+  pendingHoldsCount: number;
+  mostWishlisted: MostWishlistedProductSummary[];
 }

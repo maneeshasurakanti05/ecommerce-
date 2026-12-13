@@ -3,12 +3,18 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   Bell,
   Check,
+  Clock,
   Edit3,
   Film,
+  Heart,
   LogOut,
+  MessageCircle,
+  Minus,
   Plus,
   ShieldAlert,
+  ShoppingBag,
   Trash2,
+  TrendingUp,
   Upload,
   X,
 } from 'lucide-react';
@@ -18,6 +24,7 @@ import type {
   BookingRecord,
   DeliveryAreaRule,
   OwnerSettings,
+  OwnerStoreSummary,
   Product,
   ProductCategory,
 } from '../types/store';
@@ -81,6 +88,62 @@ const EMPTY_SETTINGS: OwnerSettings = {
   cloudinaryUploadPreset: '',
 };
 
+const EMPTY_SUMMARY: OwnerStoreSummary = {
+  todayOrdersCount: 0,
+  confirmedRevenueInr: 0,
+  pendingHoldsCount: 0,
+  mostWishlisted: [],
+};
+
+function formatHoldCountdown(expiresAtIso: string, nowMs: number): {
+  label: string;
+  expired: boolean;
+} {
+  const diffMs = new Date(expiresAtIso).getTime() - nowMs;
+  if (!Number.isFinite(diffMs) || diffMs <= 0) {
+    return { label: 'Expired (awaiting release)', expired: true };
+  }
+  const totalMinutes = Math.floor(diffMs / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours > 0) {
+    return { label: `${hours}h ${minutes}m remaining`, expired: false };
+  }
+  return { label: `${Math.max(1, minutes)}m remaining`, expired: false };
+}
+
+function buildCustomerUpdateWhatsappHref(booking: BookingRecord): string | null {
+  const digits = (booking.customerPhone || '').replace(/\D/g, '');
+  if (!digits) return null;
+  const waDigits = digits.length === 10 ? `91${digits}` : digits;
+
+  const itemSummary = booking.items
+    .map((item) => `• ${item.titleSnapshot} × ${item.quantity}`)
+    .join('\n');
+
+  let message = '';
+  if (booking.status === 'Delivered / Received' || booking.status === 'Completed') {
+    message = [
+      `Namaste ${booking.customerName}!`,
+      `Your Chandhamama Sarees & Dresses order (${booking.bookingRef}) is marked Delivered / Received.`,
+      itemSummary,
+      `We hope you love your outfit! Whenever you are ready, you can share a Verified Purchase review in Track Bookings on our website using your mobile number.`,
+    ].join('\n\n');
+  } else {
+    message = [
+      `Namaste ${booking.customerName}!`,
+      `Good news — your Chandhamama Sarees & Dresses booking (${booking.bookingRef}) is CONFIRMED (${booking.deliveryMode}${
+        booking.deliveryArea ? ` · ${booking.deliveryArea}` : ''
+      }).`,
+      itemSummary,
+      `Total: ₹${booking.totalAmountInr.toLocaleString('en-IN')}`,
+      `Please reply here if you would like to coordinate pickup timing or delivery.`,
+    ].join('\n\n');
+  }
+
+  return `https://wa.me/${waDigits}?text=${encodeURIComponent(message)}`;
+}
+
 export function OwnerStudioModal({
   open,
   onClose,
@@ -92,11 +155,16 @@ export function OwnerStudioModal({
   const [activeTab, setActiveTab] = useState<'bookings' | 'products' | 'settings'>(
     'bookings',
   );
+  const [bookingStatusFilter, setBookingStatusFilter] = useState<
+    'All' | 'Pending' | 'Confirmed' | 'Delivered / Received'
+  >('All');
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [statusNotice, setStatusNotice] = useState('');
   const [newBookingsCount, setNewBookingsCount] = useState(0);
   const [whatsappCloudConfigured, setWhatsappCloudConfigured] = useState(false);
+  const [summary, setSummary] = useState<OwnerStoreSummary>(EMPTY_SUMMARY);
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [settingsForm, setSettingsForm] = useState<OwnerSettings>(EMPTY_SETTINGS);
@@ -105,6 +173,7 @@ export function OwnerStudioModal({
   const [newAreaName, setNewAreaName] = useState('');
   const [newAreaCharge, setNewAreaCharge] = useState('0');
   const [uploadingField, setUploadingField] = useState<string | null>(null);
+  const [busyStockKey, setBusyStockKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -114,6 +183,15 @@ export function OwnerStudioModal({
     });
     return unsub;
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 30000);
+    return () => window.clearInterval(id);
+  }, [open]);
 
   const loadDashboard = useCallback(async () => {
     if (!auth.currentUser) return;
@@ -130,6 +208,7 @@ export function OwnerStudioModal({
       setNewBookingsCount(data.newBookingsCount ?? 0);
       onNewCountUpdate(data.newBookingsCount ?? 0);
       setWhatsappCloudConfigured(Boolean(data.whatsappCloudConfigured));
+      setSummary(data.summary || EMPTY_SUMMARY);
       setBookings(data.bookings || []);
       setProducts(data.products || []);
       setSettingsForm({ ...EMPTY_SETTINGS, ...(data.settings || {}) });
@@ -360,6 +439,43 @@ export function OwnerStudioModal({
     }
   };
 
+  const handleQuickStockAdjust = async (
+    productId: number,
+    opts: { colorVariantId?: string | null; delta?: number; markSoldOut?: boolean },
+  ) => {
+    const lockKey = `${productId}::${opts.colorVariantId || 'base'}`;
+    setErrorMsg('');
+    setStatusNotice('');
+    setBusyStockKey(lockKey);
+    try {
+      const res = await authFetch(`/api/owner/products/${productId}/stock`, {
+        method: 'PATCH',
+        body: JSON.stringify(opts),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Could not update stock.');
+        return;
+      }
+      if (data.product) {
+        setProducts((prev) =>
+          prev.map((p) => (p.id === productId ? data.product : p)),
+        );
+      }
+      setStatusNotice(
+        opts.markSoldOut
+          ? 'Marked sold out for new shoppers.'
+          : 'Walk-in stock quantity updated.',
+      );
+      await loadDashboard();
+      onDataChanged();
+    } catch {
+      setErrorMsg('Failed to update stock right now.');
+    } finally {
+      setBusyStockKey(null);
+    }
+  };
+
   const handleSaveSettings = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
@@ -523,6 +639,64 @@ export function OwnerStudioModal({
             </div>
           ) : (
             <div className="space-y-6">
+              {/* Store Summary Strip */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="p-4 rounded-2xl bg-[#FFFDF9] dark:bg-[#153033] border border-[#DFD3BE] dark:border-[#24474B] space-y-1">
+                  <div className="flex items-center justify-between text-xs font-medium text-[#555E63] dark:text-[#B5C7C4]">
+                    <span>Today&apos;s Orders</span>
+                    <ShoppingBag className="w-4 h-4 text-[#134E52] dark:text-[#D4844A]" />
+                  </div>
+                  <p className="font-display text-2xl font-bold text-[#222629] dark:text-[#F5EFE6] tabular-nums">
+                    {summary.todayOrdersCount}
+                  </p>
+                  <p className="text-[11px] text-[#555E63] dark:text-[#B5C7C4] tabular-nums">
+                    {summary.pendingHoldsCount} active 24h hold{summary.pendingHoldsCount === 1 ? '' : 's'}
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-[#FFFDF9] dark:bg-[#153033] border border-[#DFD3BE] dark:border-[#24474B] space-y-1">
+                  <div className="flex items-center justify-between text-xs font-medium text-[#555E63] dark:text-[#B5C7C4]">
+                    <span>Confirmed Revenue</span>
+                    <TrendingUp className="w-4 h-4 text-[#1A6356] dark:text-[#7ED6C5]" />
+                  </div>
+                  <p className="font-display text-2xl font-bold text-[#134E52] dark:text-[#D4844A] tabular-nums">
+                    ₹{summary.confirmedRevenueInr.toLocaleString('en-IN')}
+                  </p>
+                  <p className="text-[11px] text-[#555E63] dark:text-[#B5C7C4]">
+                    Confirmed &amp; Delivered orders
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-[#FFFDF9] dark:bg-[#153033] border border-[#DFD3BE] dark:border-[#24474B] space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-medium text-[#555E63] dark:text-[#B5C7C4]">
+                    <span>Most Wishlisted Outfits</span>
+                    <Heart className="w-4 h-4 text-[#B86B35] dark:text-[#D4844A]" />
+                  </div>
+                  {summary.mostWishlisted.length === 0 ? (
+                    <p className="text-xs text-[#555E63] dark:text-[#B5C7C4] pt-1">
+                      Shopper wishlist saves will appear here automatically.
+                    </p>
+                  ) : (
+                    <div className="space-y-1">
+                      {summary.mostWishlisted.slice(0, 3).map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 text-xs"
+                        >
+                          <span className="truncate font-medium text-[#222629] dark:text-[#F5EFE6]">
+                            {item.title}
+                          </span>
+                          <span className="inline-flex items-center gap-1 font-semibold text-[#134E52] dark:text-[#D4844A] tabular-nums shrink-0">
+                            <Heart className="w-3 h-3 fill-current" />
+                            <span>{item.wishlistCount}</span>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
               {/* Status Banners */}
               <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-[#FFFDF9] dark:bg-[#153033] border border-[#DFD3BE] dark:border-[#24474B] text-xs">
                 <div className="flex items-center gap-2 text-[#222629] dark:text-[#F5EFE6]">
@@ -576,15 +750,89 @@ export function OwnerStudioModal({
               </div>
 
               {/* TAB 1: BOOKINGS */}
-              {activeTab === 'bookings' && (
+              {activeTab === 'bookings' && (() => {
+                const filteredBookings = bookings.filter((b) => {
+                  if (bookingStatusFilter === 'All') return true;
+                  if (bookingStatusFilter === 'Delivered / Received') {
+                    return (
+                      b.status === 'Delivered / Received' ||
+                      b.status === 'Completed'
+                    );
+                  }
+                  return b.status === bookingStatusFilter;
+                });
+
+                const filterTabs: {
+                  key: 'All' | 'Pending' | 'Confirmed' | 'Delivered / Received';
+                  label: string;
+                  count: number;
+                }[] = [
+                  { key: 'All', label: 'All', count: bookings.length },
+                  {
+                    key: 'Pending',
+                    label: 'Pending Holds',
+                    count: bookings.filter((b) => b.status === 'Pending').length,
+                  },
+                  {
+                    key: 'Confirmed',
+                    label: 'Confirmed',
+                    count: bookings.filter((b) => b.status === 'Confirmed').length,
+                  },
+                  {
+                    key: 'Delivered / Received',
+                    label: 'Delivered / Received',
+                    count: bookings.filter(
+                      (b) =>
+                        b.status === 'Delivered / Received' ||
+                        b.status === 'Completed',
+                    ).length,
+                  },
+                ];
+
+                return (
                 <div className="space-y-4">
+                  {bookings.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {filterTabs.map((ft) => (
+                        <button
+                          key={ft.key}
+                          type="button"
+                          onClick={() => setBookingStatusFilter(ft.key)}
+                          className={`min-h-[38px] px-3 rounded-full text-xs font-semibold transition-colors whitespace-nowrap tabular-nums ${
+                            bookingStatusFilter === ft.key
+                              ? 'bg-[#134E52] dark:bg-[#2A8C92] text-[#FFFDF9]'
+                              : 'bg-[#FFFDF9] dark:bg-[#153033] border border-[#DFD3BE] dark:border-[#24474B] text-[#555E63] dark:text-[#B5C7C4] hover:border-[#B86B35] dark:hover:border-[#D4844A]'
+                          }`}
+                        >
+                          {ft.label} ({ft.count})
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   {bookings.length === 0 ? (
                     <div className="p-8 rounded-2xl bg-[#FFFDF9] dark:bg-[#153033] border border-[#DFD3BE] dark:border-[#24474B] text-center text-sm text-[#555E63] dark:text-[#B5C7C4]">
                       No bookings yet. New customer bookings will appear here and trigger
                       WhatsApp alerts.
                     </div>
+                  ) : filteredBookings.length === 0 ? (
+                    <div className="p-8 rounded-2xl bg-[#FFFDF9] dark:bg-[#153033] border border-[#DFD3BE] dark:border-[#24474B] text-center text-sm text-[#555E63] dark:text-[#B5C7C4]">
+                      No bookings match the &ldquo;{bookingStatusFilter}&rdquo; filter.
+                    </div>
                   ) : (
-                    bookings.map((booking) => (
+                    filteredBookings.map((booking) => {
+                      const countdown =
+                        booking.status === 'Pending'
+                          ? formatHoldCountdown(booking.expiresAt, nowMs)
+                          : null;
+                      const waUpdateHref =
+                        booking.status === 'Confirmed' ||
+                        booking.status === 'Delivered / Received' ||
+                        booking.status === 'Completed'
+                          ? buildCustomerUpdateWhatsappHref(booking)
+                          : null;
+
+                      return (
                       <div
                         key={booking.bookingRef}
                         className="p-4 sm:p-5 rounded-2xl bg-[#FFFDF9] dark:bg-[#153033] border border-[#DFD3BE] dark:border-[#24474B] space-y-3"
@@ -651,11 +899,16 @@ export function OwnerStudioModal({
                               Note: {booking.notes}
                             </p>
                           )}
-                          {booking.status === 'Pending' && (
-                            <p className="pt-1 text-[#9A5B13] dark:text-[#F0B982]">
-                              24h Hold Expires:{' '}
-                              {new Date(booking.expiresAt).toLocaleString('en-IN')}
-                            </p>
+                          {countdown && (
+                            <div className="pt-1.5 flex flex-wrap items-center gap-1.5 font-semibold text-[#9A5B13] dark:text-[#F0B982] tabular-nums">
+                              <Clock className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                24h Hold: {countdown.label}
+                              </span>
+                              <span className="font-normal text-[#555E63] dark:text-[#B5C7C4]">
+                                ({new Date(booking.expiresAt).toLocaleString('en-IN')})
+                              </span>
+                            </div>
                           )}
                         </div>
 
@@ -668,7 +921,7 @@ export function OwnerStudioModal({
                                   onClick={() =>
                                     void handleBookingStatus(booking.id!, 'Confirmed')
                                   }
-                                  className="min-h-[44px] px-4 rounded-xl bg-[#1A6356] text-[#FFFDF9] text-xs font-semibold"
+                                  className="min-h-[44px] px-4 rounded-xl bg-[#1A6356] text-[#FFFDF9] text-xs font-semibold whitespace-nowrap"
                                 >
                                   Confirm &amp; Deduct Stock
                                 </button>
@@ -677,7 +930,7 @@ export function OwnerStudioModal({
                                   onClick={() =>
                                     void handleBookingStatus(booking.id!, 'Cancelled')
                                   }
-                                  className="min-h-[44px] px-4 rounded-xl border border-[#134E52] dark:border-[#D4844A]/60 text-[#134E52] dark:text-[#D4844A] text-xs font-semibold"
+                                  className="min-h-[44px] px-4 rounded-xl border border-[#134E52] dark:border-[#D4844A]/60 text-[#134E52] dark:text-[#D4844A] text-xs font-semibold whitespace-nowrap"
                                 >
                                   Cancel Hold
                                 </button>
@@ -693,7 +946,7 @@ export function OwnerStudioModal({
                                       'Delivered / Received',
                                     )
                                   }
-                                  className="min-h-[44px] px-4 rounded-xl bg-[#134E52] dark:bg-[#2A8C92] dark:border dark:border-[#D4844A]/45 text-[#FFFDF9] text-xs font-semibold"
+                                  className="min-h-[44px] px-4 rounded-xl bg-[#134E52] dark:bg-[#2A8C92] dark:border dark:border-[#D4844A]/45 text-[#FFFDF9] text-xs font-semibold whitespace-nowrap"
                                 >
                                   Mark Delivered / Received
                                 </button>
@@ -702,19 +955,32 @@ export function OwnerStudioModal({
                                   onClick={() =>
                                     void handleBookingStatus(booking.id!, 'Cancelled')
                                   }
-                                  className="min-h-[44px] px-4 rounded-xl border border-[#134E52] dark:border-[#D4844A]/60 text-[#134E52] dark:text-[#D4844A] text-xs font-semibold"
+                                  className="min-h-[44px] px-4 rounded-xl border border-[#134E52] dark:border-[#D4844A]/60 text-[#134E52] dark:text-[#D4844A] text-xs font-semibold whitespace-nowrap"
                                 >
                                   Cancel &amp; Restore Stock
                                 </button>
                               </>
                             )}
+                            {waUpdateHref && (
+                              <a
+                                href={waUpdateHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="min-h-[44px] px-4 rounded-xl bg-[#1A6356] hover:bg-[#144E44] text-[#FFFDF9] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                              >
+                                <MessageCircle className="w-4 h-4 shrink-0" />
+                                <span>Send WhatsApp Update</span>
+                              </a>
+                            )}
                           </div>
                         )}
                       </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
-              )}
+                );
+              })()}
 
               {/* TAB 2: PRODUCTS & CLOUD MEDIA */}
               {activeTab === 'products' && (
@@ -1213,96 +1479,256 @@ export function OwnerStudioModal({
                     </button>
                   </form>
 
-                  {/* Product Inventory List */}
+                  {/* Product Inventory List with Quick Walk-In Stock Controls */}
                   <div className="lg:col-span-7 space-y-3">
-                    {products.map((prod) => (
-                      <div
-                        key={prod.id}
-                        className="p-3.5 rounded-2xl bg-[#FFFDF9] dark:bg-[#153033] border border-[#DFD3BE] dark:border-[#24474B] flex gap-3.5 items-center"
-                      >
-                        <div className="w-20 h-20 rounded-xl overflow-hidden shrink-0 border border-[#DFD3BE] dark:border-[#24474B] bg-[#EFE8DA] dark:bg-[#102629]">
-                          {prod.mainImageUrl ? (
-                            <img
-                              src={optimizeCloudinaryImageUrl(prod.mainImageUrl, 500)}
-                              alt={prod.title}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
+                    {products.map((prod) => {
+                      const hasVariants = Boolean(
+                        prod.colorVariants && prod.colorVariants.length > 0,
+                      );
+                      const baseKey = `${prod.id}::base`;
+                      const baseBusy = busyStockKey === baseKey;
+
+                      return (
+                        <div
+                          key={prod.id}
+                          className="p-3.5 rounded-2xl bg-[#FFFDF9] dark:bg-[#153033] border border-[#DFD3BE] dark:border-[#24474B] space-y-3"
+                        >
+                          <div className="flex gap-3.5 items-start">
+                            <div className="w-20 h-20 rounded-xl overflow-hidden shrink-0 border border-[#DFD3BE] dark:border-[#24474B] bg-[#EFE8DA] dark:bg-[#102629]">
+                              {prod.mainImageUrl ? (
+                                <img
+                                  src={optimizeCloudinaryImageUrl(
+                                    prod.mainImageUrl,
+                                    500,
+                                  )}
+                                  alt={prod.title}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <RealPhotoPlaceholder label="No photo" compact />
+                              )}
+                            </div>
+
+                            <div className="flex-1 min-w-0">
+                              <p className="text-xs text-[#555E63] dark:text-[#B5C7C4] tabular-nums">
+                                {prod.category} · Stock: {prod.stockQuantity} ·
+                                Reserved: {prod.reservedQuantity} · Avail:{' '}
+                                {prod.availableQuantity}
+                                {(prod.wishlistCount ?? 0) > 0 && (
+                                  <span> · ♥ {prod.wishlistCount}</span>
+                                )}
+                              </p>
+                              <p className="font-semibold text-[#222629] dark:text-[#F5EFE6] truncate">
+                                {prod.title}
+                              </p>
+                              <p className="text-sm font-bold text-[#134E52] dark:text-[#D4844A] tabular-nums">
+                                ₹{prod.priceInr.toLocaleString('en-IN')}
+                              </p>
+                            </div>
+
+                            <div className="flex gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setProductForm({
+                                    id: prod.id,
+                                    title: prod.title,
+                                    category: prod.category,
+                                    priceInr: String(prod.priceInr),
+                                    stockQuantity: String(prod.stockQuantity),
+                                    description: prod.description,
+                                    mainImageUrl: prod.mainImageUrl || '',
+                                    closeupImageUrls: prod.closeupImageUrls || [],
+                                    colorVariants: (prod.colorVariants || []).map(
+                                      (v) => ({
+                                        id: v.id,
+                                        name: v.name,
+                                        hex: v.hex,
+                                        imageUrl: v.imageUrl || '',
+                                        stockQuantity: String(v.stockQuantity),
+                                      }),
+                                    ),
+                                    drapeVideoUrl: prod.drapeVideoUrl || '',
+                                    isActive: prod.isActive,
+                                  })
+                                }
+                                className="min-h-[42px] min-w-[42px] rounded-xl border border-[#DFD3BE] dark:border-[#24474B] text-[#222629] dark:text-[#F5EFE6] flex items-center justify-center hover:bg-[#EFE8DA] dark:hover:bg-[#0E2224]"
+                                aria-label="Edit outfit"
+                              >
+                                <Edit3 className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteProduct(prod.id)}
+                                className="min-h-[42px] min-w-[42px] rounded-xl border border-[#DFD3BE] dark:border-[#24474B] text-[#A84A28] dark:text-[#F2A388] flex items-center justify-center hover:bg-[#A84A28]/10 dark:hover:bg-[#A84A28]/25"
+                                aria-label="Remove outfit"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Quick Walk-In Stock Controls */}
+                          {hasVariants ? (
+                            <div className="pt-2 border-t border-[#DFD3BE]/70 dark:border-[#24474B] space-y-2">
+                              {prod.colorVariants!.map((cv) => {
+                                const cvAvail =
+                                  cv.availableQuantity ?? cv.stockQuantity;
+                                const cvReserved = cv.reservedQuantity ?? 0;
+                                const cvKey = `${prod.id}::${cv.id}`;
+                                const cvBusy = busyStockKey === cvKey;
+
+                                return (
+                                  <div
+                                    key={cv.id}
+                                    className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-[#F8F4EC] dark:bg-[#0E2224] border border-[#DFD3BE]/70 dark:border-[#24474B]"
+                                  >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span
+                                        aria-hidden="true"
+                                        style={{ backgroundColor: cv.hex }}
+                                        className="w-3.5 h-3.5 rounded-full border border-[#DFD3BE] dark:border-[#24474B] shrink-0"
+                                      />
+                                      <span className="text-xs font-semibold text-[#222629] dark:text-[#F5EFE6] truncate">
+                                        {cv.name}
+                                      </span>
+                                      <span
+                                        className={`text-[11px] font-semibold tabular-nums ${
+                                          cvAvail > 0
+                                            ? 'text-[#1A6356] dark:text-[#7ED6C5]'
+                                            : 'text-[#A84A28] dark:text-[#F2A388]'
+                                        }`}
+                                      >
+                                        {cvAvail > 0
+                                          ? `Avail ${cvAvail}`
+                                          : 'Sold Out'}
+                                        {cvReserved > 0
+                                          ? ` · Hold ${cvReserved}`
+                                          : ''}
+                                      </span>
+                                    </div>
+
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <button
+                                        type="button"
+                                        disabled={cvBusy || cvAvail <= 0}
+                                        onClick={() =>
+                                          void handleQuickStockAdjust(prod.id, {
+                                            colorVariantId: cv.id,
+                                            delta: -1,
+                                          })
+                                        }
+                                        aria-label={`Decrease ${cv.name} stock`}
+                                        className="min-h-[34px] min-w-[34px] rounded-lg border border-[#DFD3BE] dark:border-[#24474B] bg-[#FFFDF9] dark:bg-[#153033] text-[#222629] dark:text-[#F5EFE6] flex items-center justify-center hover:border-[#B86B35] dark:hover:border-[#D4844A] disabled:opacity-40"
+                                      >
+                                        <Minus className="w-3.5 h-3.5" />
+                                      </button>
+                                      <span className="w-6 text-center text-xs font-bold text-[#222629] dark:text-[#F5EFE6] tabular-nums">
+                                        {cv.stockQuantity}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={cvBusy || cv.stockQuantity >= 1000}
+                                        onClick={() =>
+                                          void handleQuickStockAdjust(prod.id, {
+                                            colorVariantId: cv.id,
+                                            delta: 1,
+                                          })
+                                        }
+                                        aria-label={`Increase ${cv.name} stock`}
+                                        className="min-h-[34px] min-w-[34px] rounded-lg border border-[#DFD3BE] dark:border-[#24474B] bg-[#FFFDF9] dark:bg-[#153033] text-[#222629] dark:text-[#F5EFE6] flex items-center justify-center hover:border-[#B86B35] dark:hover:border-[#D4844A] disabled:opacity-40"
+                                      >
+                                        <Plus className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={cvBusy || cvAvail <= 0}
+                                        onClick={() =>
+                                          void handleQuickStockAdjust(prod.id, {
+                                            colorVariantId: cv.id,
+                                            markSoldOut: true,
+                                          })
+                                        }
+                                        className="min-h-[34px] px-2.5 rounded-lg border border-[#A84A28]/45 dark:border-[#F2A388]/45 text-[#A84A28] dark:text-[#F2A388] text-[11px] font-semibold hover:bg-[#A84A28]/10 disabled:opacity-45 whitespace-nowrap"
+                                      >
+                                        {cvAvail <= 0 ? 'Sold Out' : 'Mark Sold Out'}
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
                           ) : (
-                            <RealPhotoPlaceholder label="No photo" compact />
-                          )}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-xs text-[#555E63] dark:text-[#B5C7C4]">
-                            {prod.category} · Stock: {prod.stockQuantity} · Reserved:{' '}
-                            {prod.reservedQuantity} · Available: {prod.availableQuantity}
-                          </p>
-                          <p className="font-semibold text-[#222629] dark:text-[#F5EFE6] truncate">
-                            {prod.title}
-                          </p>
-                          <p className="text-sm font-bold text-[#134E52] dark:text-[#D4844A] tabular-nums">
-                            ₹{prod.priceInr.toLocaleString('en-IN')}
-                          </p>
-                          {prod.colorVariants && prod.colorVariants.length > 0 && (
-                            <div className="mt-1 flex flex-wrap items-center gap-2">
-                              {prod.colorVariants.map((cv) => (
-                                <span
-                                  key={cv.id}
-                                  className="inline-flex items-center gap-1 text-[11px] text-[#555E63] dark:text-[#B5C7C4]"
+                            <div className="pt-2 border-t border-[#DFD3BE]/70 dark:border-[#24474B] flex flex-wrap items-center justify-between gap-2">
+                              <span
+                                className={`text-xs font-semibold tabular-nums ${
+                                  prod.availableQuantity > 0
+                                    ? 'text-[#1A6356] dark:text-[#7ED6C5]'
+                                    : 'text-[#A84A28] dark:text-[#F2A388]'
+                                }`}
+                              >
+                                {prod.availableQuantity > 0
+                                  ? `Available: ${prod.availableQuantity}`
+                                  : 'Sold Out'}
+                              </span>
+
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={
+                                    baseBusy || prod.availableQuantity <= 0
+                                  }
+                                  onClick={() =>
+                                    void handleQuickStockAdjust(prod.id, {
+                                      delta: -1,
+                                    })
+                                  }
+                                  aria-label={`Decrease ${prod.title} stock`}
+                                  className="min-h-[36px] min-w-[36px] rounded-lg border border-[#DFD3BE] dark:border-[#24474B] bg-[#F8F4EC] dark:bg-[#0E2224] text-[#222629] dark:text-[#F5EFE6] flex items-center justify-center hover:border-[#B86B35] dark:hover:border-[#D4844A] disabled:opacity-40"
                                 >
-                                  <span
-                                    aria-hidden="true"
-                                    style={{ backgroundColor: cv.hex }}
-                                    className="w-2.5 h-2.5 rounded-full border border-[#DFD3BE] dark:border-[#24474B] shrink-0"
-                                  />
-                                  <span>
-                                    {cv.name} ({cv.availableQuantity ?? cv.stockQuantity})
-                                  </span>
+                                  <Minus className="w-3.5 h-3.5" />
+                                </button>
+                                <span className="w-7 text-center text-xs font-bold text-[#222629] dark:text-[#F5EFE6] tabular-nums">
+                                  {prod.stockQuantity}
                                 </span>
-                              ))}
+                                <button
+                                  type="button"
+                                  disabled={
+                                    baseBusy || prod.stockQuantity >= 1000
+                                  }
+                                  onClick={() =>
+                                    void handleQuickStockAdjust(prod.id, {
+                                      delta: 1,
+                                    })
+                                  }
+                                  aria-label={`Increase ${prod.title} stock`}
+                                  className="min-h-[36px] min-w-[36px] rounded-lg border border-[#DFD3BE] dark:border-[#24474B] bg-[#F8F4EC] dark:bg-[#0E2224] text-[#222629] dark:text-[#F5EFE6] flex items-center justify-center hover:border-[#B86B35] dark:hover:border-[#D4844A] disabled:opacity-40"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={
+                                    baseBusy || prod.availableQuantity <= 0
+                                  }
+                                  onClick={() =>
+                                    void handleQuickStockAdjust(prod.id, {
+                                      markSoldOut: true,
+                                    })
+                                  }
+                                  className="min-h-[36px] px-3 rounded-lg border border-[#A84A28]/45 dark:border-[#F2A388]/45 text-[#A84A28] dark:text-[#F2A388] text-xs font-semibold hover:bg-[#A84A28]/10 disabled:opacity-45 whitespace-nowrap"
+                                >
+                                  {prod.availableQuantity <= 0
+                                    ? 'Sold Out'
+                                    : 'Mark Sold Out'}
+                                </button>
+                              </div>
                             </div>
                           )}
                         </div>
-                        <div className="flex gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setProductForm({
-                                id: prod.id,
-                                title: prod.title,
-                                category: prod.category,
-                                priceInr: String(prod.priceInr),
-                                stockQuantity: String(prod.stockQuantity),
-                                description: prod.description,
-                                mainImageUrl: prod.mainImageUrl || '',
-                                closeupImageUrls: prod.closeupImageUrls || [],
-                                colorVariants: (prod.colorVariants || []).map((v) => ({
-                                  id: v.id,
-                                  name: v.name,
-                                  hex: v.hex,
-                                  imageUrl: v.imageUrl || '',
-                                  stockQuantity: String(v.stockQuantity),
-                                })),
-                                drapeVideoUrl: prod.drapeVideoUrl || '',
-                                isActive: prod.isActive,
-                              })
-                            }
-                            className="min-h-[44px] min-w-[44px] rounded-xl border border-[#DFD3BE] dark:border-[#24474B] text-[#222629] dark:text-[#F5EFE6] flex items-center justify-center hover:bg-[#EFE8DA] dark:hover:bg-[#0E2224]"
-                            aria-label="Edit outfit"
-                          >
-                            <Edit3 className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteProduct(prod.id)}
-                            className="min-h-[44px] min-w-[44px] rounded-xl border border-[#DFD3BE] dark:border-[#24474B] text-[#A84A28] dark:text-[#F2A388] flex items-center justify-center hover:bg-[#A84A28]/10 dark:hover:bg-[#A84A28]/25"
-                            aria-label="Remove outfit"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}

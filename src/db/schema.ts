@@ -7,6 +7,7 @@ import {
   serial,
   text,
   timestamp,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
 export interface DeliveryAreaRule {
@@ -57,7 +58,7 @@ export const bookings = pgTable('bookings', {
   subtotalInr: integer('subtotal_inr').notNull(),
   deliveryChargeInr: integer('delivery_charge_inr').notNull().default(0),
   totalAmountInr: integer('total_amount_inr').notNull(),
-  status: text('status').notNull().default('Pending'), // 'Pending' | 'Confirmed' | 'Completed' | 'Cancelled' | 'Expired'
+  status: text('status').notNull().default('Pending'), // 'Pending' | 'Confirmed' | 'Delivered / Received' | 'Cancelled' | 'Expired'
   expiresAt: timestamp('expires_at').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -102,21 +103,33 @@ export const shopSettings = pgTable('shop_settings', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
-export const productReviews = pgTable('product_reviews', {
-  id: serial('id').primaryKey(),
-  productId: integer('product_id').references(() => products.id, {
-    onDelete: 'set null',
-  }),
-  productTitleSnapshot: text('product_title_snapshot').notNull().default(''),
-  reviewerName: text('reviewer_name').notNull(),
-  reviewerCity: text('reviewer_city').notNull().default(''),
-  rating: integer('rating').notNull(),
-  title: text('title').notNull().default(''),
-  comment: text('comment').notNull(),
-  verifiedPurchase: boolean('verified_purchase').notNull().default(false),
-  isFeatured: boolean('is_featured').notNull().default(false),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+export const productReviews = pgTable(
+  'product_reviews',
+  {
+    id: serial('id').primaryKey(),
+    bookingId: integer('booking_id').references(() => bookings.id, {
+      onDelete: 'set null',
+    }),
+    productId: integer('product_id').references(() => products.id, {
+      onDelete: 'set null',
+    }),
+    productTitleSnapshot: text('product_title_snapshot').notNull().default(''),
+    reviewerName: text('reviewer_name').notNull(),
+    reviewerCity: text('reviewer_city').notNull().default(''),
+    rating: integer('rating').notNull(),
+    title: text('title').notNull().default(''),
+    comment: text('comment').notNull(),
+    verifiedPurchase: boolean('verified_purchase').notNull().default(false),
+    isFeatured: boolean('is_featured').notNull().default(false),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('product_reviews_booking_product_uidx').on(
+      table.bookingId,
+      table.productId,
+    ),
+  ],
+);
 
 export const bookingsRelations = relations(bookings, ({ many }) => ({
   items: many(bookingItems),
@@ -134,6 +147,10 @@ export const bookingItemsRelations = relations(bookingItems, ({ one }) => ({
 }));
 
 export const productReviewsRelations = relations(productReviews, ({ one }) => ({
+  booking: one(bookings, {
+    fields: [productReviews.bookingId],
+    references: [bookings.id],
+  }),
   product: one(products, {
     fields: [productReviews.productId],
     references: [products.id],

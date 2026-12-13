@@ -16,13 +16,14 @@ import {
   createOwnerProduct,
   createPublicReview,
   deleteOrArchiveOwnerProduct,
+  ForbiddenError,
   getOwnerDashboardData,
   getPublicCatalog,
   getPublicReviewsAndSummary,
   getPublicSettings,
   normalizeIndianPhone,
   syncOwnerUser,
-  trackSingleBooking,
+  trackBookingsLookup,
   updateOwnerBookingStatus,
   updateOwnerProduct,
   updateOwnerSettings,
@@ -58,27 +59,31 @@ async function startServer() {
   app.post('/api/reviews', reviewSubmissionRateLimit, async (req, res) => {
     try {
       const body = req.body ?? {};
-      const parsedProductId =
-        body.productId !== undefined &&
-        body.productId !== null &&
-        String(body.productId).trim() !== ''
-          ? Number(body.productId)
-          : null;
+      const parsedProductId = Number(body.productId);
 
       const created = await createPublicReview({
+        bookingRef: String(body.bookingRef || ''),
+        customerPhone: String(body.customerPhone || ''),
         productId: parsedProductId,
         reviewerName: String(body.reviewerName || ''),
         reviewerCity: String(body.reviewerCity || ''),
         rating: Number(body.rating),
         title: String(body.title || ''),
         comment: String(body.comment || ''),
-        bookingRef: String(body.bookingRef || ''),
       });
 
       res.status(201).json(created);
     } catch (error) {
       if (error instanceof ValidationError) {
         res.status(400).json({ error: error.message });
+        return;
+      }
+      if (error instanceof ForbiddenError) {
+        res.status(403).json({ error: error.message });
+        return;
+      }
+      if (error instanceof ConflictError) {
+        res.status(409).json({ error: error.message });
         return;
       }
       console.error('Review endpoint error:', error);
@@ -165,26 +170,32 @@ async function startServer() {
 
   app.post('/api/bookings/track', trackBookingRateLimit, async (req, res) => {
     try {
-      const bookingRef = String(req.body?.bookingRef || '');
-      const customerPhone = String(req.body?.customerPhone || '');
+      const bookingRef = String(req.body?.bookingRef || '').trim();
+      const customerPhone = String(req.body?.customerPhone || '').trim();
 
-      if (!bookingRef.trim() || !customerPhone.trim()) {
+      if (!customerPhone) {
         res.status(400).json({
-          error: 'Please enter both your booking number and phone number.',
+          error: 'Please enter your 10-digit mobile number.',
         });
         return;
       }
 
-      const result = await trackSingleBooking(bookingRef, customerPhone);
-      if (!result) {
+      const results = await trackBookingsLookup(customerPhone, bookingRef);
+      if (results.length === 0) {
         res.status(404).json({
-          error: 'No booking found matching that booking number and phone number.',
+          error: bookingRef
+            ? 'No booking found matching that booking number and phone number.'
+            : 'No bookings found for that mobile number.',
         });
         return;
       }
 
-      res.json({ booking: result });
+      res.json({ bookings: results, booking: results[0] });
     } catch (error) {
+      if (error instanceof ValidationError) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
       console.error('Track booking error:', error);
       res.status(500).json({ error: 'Unable to track booking right now.' });
     }
@@ -353,7 +364,9 @@ async function startServer() {
     if (
       !Number.isInteger(bookingId) ||
       bookingId <= 0 ||
-      !['Confirmed', 'Completed', 'Cancelled'].includes(nextStatus)
+      !['Confirmed', 'Delivered / Received', 'Completed', 'Cancelled'].includes(
+        nextStatus,
+      )
     ) {
       res.status(400).json({ error: 'Invalid booking status update request.' });
       return;

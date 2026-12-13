@@ -230,6 +230,11 @@ export const UI_COPY: Record<
     sizeGuideBadge: string;
     colorLabel: string;
     colorShadeCount: (n: number) => string;
+    trackPhoneSubtitle: string;
+    optionalBookingRefPlaceholder: string;
+    alreadyReviewedBadge: string;
+    trackToReviewAction: string;
+    deliveredReviewUnlockedNote: string;
   }
 > = {
   en: {
@@ -407,7 +412,7 @@ export const UI_COPY: Record<
     ratingOutOfFive: 'out of 5',
     basedOnReviews: (n: number) =>
       n === 1 ? 'Based on 1 shopper review' : `Based on ${n} shopper reviews`,
-    verifiedBuyer: 'Verified Buyer',
+    verifiedBuyer: 'Verified Purchase',
     shopperReview: 'Boutique Shopper',
     writeReviewBtn: 'Write a Review',
     cancelReviewBtn: 'Close Form',
@@ -430,13 +435,20 @@ export const UI_COPY: Record<
     reviewSuccessMsg: 'Thank you! Your review has been published.',
     noProductReviewsTitle: 'No reviews for this piece yet',
     noProductReviewsHint:
-      'Have you worn or inspected this outfit? Be the first to share your feedback.',
+      'Verified customer reviews appear here once buyers receive their orders.',
     viewReviewedOutfit: 'View Outfit',
     starsLabel: (n: number) => `${n} star${n === 1 ? '' : 's'}`,
     sizeGuideBtn: 'Size Guide (Inches)',
     sizeGuideBadge: 'Indian Fit Guide',
     colorLabel: 'Color',
     colorShadeCount: (n: number) => (n === 1 ? '1 shade' : `${n} shades`),
+    trackPhoneSubtitle:
+      'Enter your 10-digit mobile number to view your order status and write verified reviews on delivered outfits.',
+    optionalBookingRefPlaceholder: 'Booking ID (Optional, e.g. CSD-A1B2C3)',
+    alreadyReviewedBadge: 'Reviewed',
+    trackToReviewAction: 'Received your order? Track Bookings to Review',
+    deliveredReviewUnlockedNote:
+      'Order Delivered / Received — you can review each outfit below.',
   },
   te: {
     storeName: 'చందమామ చీరలు & డ్రెస్సులు',
@@ -611,7 +623,7 @@ export const UI_COPY: Record<
     customerReviewsHeading: 'కస్టమర్ సమీక్షలు & రేటింగ్స్',
     ratingOutOfFive: '5 లో',
     basedOnReviews: (n: number) => `${n} కస్టమర్ సమీక్షల ఆధారంగా`,
-    verifiedBuyer: 'నిర్ధారించబడిన కొనుగోలుదారు',
+    verifiedBuyer: 'ధృవీకరించబడిన కొనుగోలు',
     shopperReview: 'షాపు కస్టమర్',
     writeReviewBtn: 'సమీక్ష రాయండి',
     cancelReviewBtn: 'ఫారమ్ మూసివేయండి',
@@ -634,12 +646,19 @@ export const UI_COPY: Record<
     reviewSuccessMsg: 'ధన్యవాదాలు! మీ సమీక్ష విజయవంతంగా ప్రచురించబడింది.',
     noProductReviewsTitle: 'ఈ వస్త్రానికి ఇంకా సమీక్షలు లేవు',
     noProductReviewsHint:
-      'మీరు ఈ వస్త్రాన్ని చూసిన లేదా కొనుగోలు చేసినట్లయితే మొదటి సమీక్ష రాయండి.',
+      'కొనుగోలుదారులకు ఆర్డర్ అందిన తర్వాత ధృవీకరించబడిన సమీక్షలు ఇక్కడ కనిపిస్తాయి.',
     viewReviewedOutfit: 'వస్త్రం చూడండి',
     starsLabel: (n: number) => `${n} స్టార్స్`,
     sizeGuideBtn: 'సైజు గైడ్ (అంగుళాలు)',
     sizeGuideBadge: 'భారతీయ కొలతల పట్టిక',
     colorLabel: 'రంగు',
     colorShadeCount: (n: number) => `${n} రంగులు`,
+    trackPhoneSubtitle:
+      'మీ ఆర్డర్ స్థితిని చూడటానికి మరియు అందిన వస్త్రాలకు సమీక్ష రాయడానికి మీ 10 అంకెల మొబైల్ నంబర్ నమోదు చేయండి.',
+    optionalBookingRefPlaceholder: 'బుకింగ్ నంబర్ (ఐచ్ఛికం, ఉదా: CSD-A1B2C3)',
+    alreadyReviewedBadge: 'సమీక్షించబడింది',
+    trackToReviewAction: 'మీ ఆర్డర్ అందిందా? సమీక్ష రాయడానికి బుకింగ్ ట్రాక్ చేయండి',
+    deliveredReviewUnlockedNote:
+      'ఆర్డర్ డెలివరీ అయింది — దిగువన ఉన్న ప్రతి వస్త్రానికి సమీక్ష రాయవచ్చు.',
   },
 };

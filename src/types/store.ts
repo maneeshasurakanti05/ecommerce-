@@ -101,6 +101,7 @@ export interface BookingItemSnapshot {
   colorHex?: string | null;
   unitPriceInr: number;
   quantity: number;
+  alreadyReviewed?: boolean;
 }
 
 export interface BookingRecord {
@@ -115,7 +116,13 @@ export interface BookingRecord {
   subtotalInr: number;
   deliveryChargeInr: number;
   totalAmountInr: number;
-  status: 'Pending' | 'Confirmed' | 'Completed' | 'Cancelled' | 'Expired';
+  status:
+    | 'Pending'
+    | 'Confirmed'
+    | 'Delivered / Received'
+    | 'Completed'
+    | 'Cancelled'
+    | 'Expired';
   expiresAt: string;
   createdAt: string;
   items: BookingItemSnapshot[];

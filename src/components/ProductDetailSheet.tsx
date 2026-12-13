@@ -4,7 +4,6 @@ import {
   Film,
   Heart,
   MessageCircle,
-  MessageSquarePlus,
   PackageCheck,
   Ruler,
   ShoppingBag,
@@ -18,14 +17,9 @@ import type {
   Language,
   Product,
   ProductReview,
-  RatingSummary,
 } from '../types/store';
 import { RealPhotoPlaceholder } from './CategoryArtwork';
-import {
-  ReviewSubmissionForm,
-  StarRatingRow,
-  VerifiedAuthorLine,
-} from './ReviewFormAndStars';
+import { StarRatingRow, VerifiedAuthorLine } from './ReviewFormAndStars';
 import type { SizeGuideTab } from './SizeGuideModal';
 
 interface ProductDetailSheetProps {
@@ -40,7 +34,6 @@ interface ProductDetailSheetProps {
   onAddToCart: (productId: number, colorVariantId?: string | null) => void;
   onBookNow: (productId: number, colorVariantId?: string | null) => void;
   onToggleWishlist: (productId: number) => void;
-  onReviewCreated: (review: ProductReview, summary: RatingSummary) => void;
   onOpenSizeGuide: (tab: SizeGuideTab) => void;
 }
 
@@ -160,7 +153,6 @@ export function ProductDetailSheet({
   onAddToCart,
   onBookNow,
   onToggleWishlist,
-  onReviewCreated,
   onOpenSizeGuide,
 }: ProductDetailSheetProps) {
   const copy = UI_COPY[lang];
@@ -168,12 +160,8 @@ export function ProductDetailSheet({
   const reviewsSectionRef = useRef<HTMLElement | null>(null);
   const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
-  const [reviewFormOpen, setReviewFormOpen] = useState(false);
-  const [reviewSubmitted, setReviewSubmitted] = useState(false);
 
   useEffect(() => {
-    setReviewFormOpen(false);
-    setReviewSubmitted(false);
     if (!product) {
       setSelectedVariantId(null);
       setActiveSlideIndex(0);
@@ -485,29 +473,25 @@ export function ProductDetailSheet({
                   <p className="text-2xl font-semibold text-[#134E52] dark:text-[#D4844A] tabular-nums">
                     ₹{product.priceInr.toLocaleString('en-IN')}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      reviewsSectionRef.current?.scrollIntoView({
-                        behavior: 'smooth',
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#555E63] dark:text-[#B5C7C4] hover:text-[#134E52] dark:hover:text-[#D4844A] transition-colors"
-                  >
-                    {totalProductReviews > 0 ? (
-                      <>
-                        <StarRatingRow rating={avgProductRating} size="xs" />
-                        <span className="font-semibold text-[#222629] dark:text-[#F5EFE6] tabular-nums">
-                          {avgProductRating.toFixed(1)}
-                        </span>
-                        <span className="tabular-nums">
-                          ({totalProductReviews})
-                        </span>
-                      </>
-                    ) : (
-                      <span className="underline">{copy.writeReviewBtn}</span>
-                    )}
-                  </button>
+                  {totalProductReviews > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        reviewsSectionRef.current?.scrollIntoView({
+                          behavior: 'smooth',
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[#555E63] dark:text-[#B5C7C4] hover:text-[#134E52] dark:hover:text-[#D4844A] transition-colors"
+                    >
+                      <StarRatingRow rating={avgProductRating} size="xs" />
+                      <span className="font-semibold text-[#222629] dark:text-[#F5EFE6] tabular-nums">
+                        {avgProductRating.toFixed(1)}
+                      </span>
+                      <span className="tabular-nums">
+                        ({totalProductReviews})
+                      </span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -700,71 +684,35 @@ export function ProductDetailSheet({
           </div>
           </div>
 
-          {/* Product Customer Reviews & Ratings Section */}
+          {/* Product Verified Customer Reviews & Ratings Section (Read-Only on PDP) */}
           <section
             ref={reviewsSectionRef}
             id="pdp-reviews"
             className="pt-5 border-t border-[#DFD3BE] dark:border-[#24474B] space-y-4"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-1">
-                <h3 className="font-display text-xl font-semibold text-[#134E52] dark:text-[#D4844A]">
-                  {copy.customerReviewsHeading}
-                </h3>
-                {totalProductReviews > 0 ? (
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#555E63] dark:text-[#B5C7C4]">
-                    <StarRatingRow rating={avgProductRating} size="sm" />
-                    <span className="font-semibold text-[#222629] dark:text-[#F5EFE6] tabular-nums">
-                      {avgProductRating.toFixed(1)} {copy.ratingOutOfFive}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="tabular-nums">
-                      {copy.basedOnReviews(totalProductReviews)}
-                    </span>
-                  </div>
-                ) : (
-                  <p className="text-xs text-[#555E63] dark:text-[#B5C7C4]">
-                    {copy.noProductReviewsTitle}
-                  </p>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setReviewFormOpen((v) => !v);
-                  setReviewSubmitted(false);
-                }}
-                className="min-h-[44px] px-4 py-2 rounded-xl border border-[#134E52] dark:border-[#D4844A]/60 text-[#134E52] dark:text-[#D4844A] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#EFE8DA] dark:hover:bg-[#0E2224] transition-colors whitespace-nowrap"
-              >
-                <MessageSquarePlus className="w-4 h-4 shrink-0" />
-                <span>
-                  {reviewFormOpen ? copy.cancelReviewBtn : copy.writeReviewBtn}
-                </span>
-              </button>
+            <div className="space-y-1">
+              <h3 className="font-display text-xl font-semibold text-[#134E52] dark:text-[#D4844A]">
+                {copy.customerReviewsHeading}
+              </h3>
+              {totalProductReviews > 0 ? (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[#555E63] dark:text-[#B5C7C4]">
+                  <StarRatingRow rating={avgProductRating} size="sm" />
+                  <span className="font-semibold text-[#222629] dark:text-[#F5EFE6] tabular-nums">
+                    {avgProductRating.toFixed(1)} {copy.ratingOutOfFive}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">
+                    {copy.basedOnReviews(totalProductReviews)}
+                  </span>
+                </div>
+              ) : (
+                <p className="text-xs text-[#555E63] dark:text-[#B5C7C4]">
+                  {copy.noProductReviewsTitle}
+                </p>
+              )}
             </div>
 
-            {reviewSubmitted && (
-              <div className="p-3 rounded-xl bg-[#1A6356]/10 dark:bg-[#7ED6C5]/15 border border-[#1A6356]/30 dark:border-[#7ED6C5]/40 text-xs text-[#1A6356] dark:text-[#7ED6C5] font-medium flex items-center gap-2">
-                <Check className="w-4 h-4 shrink-0" />
-                <span>{copy.reviewSuccessMsg}</span>
-              </div>
-            )}
-
-            {reviewFormOpen && (
-              <ReviewSubmissionForm
-                lang={lang}
-                fixedProductId={product.id}
-                onCancel={() => setReviewFormOpen(false)}
-                onSuccess={(review, summary) => {
-                  onReviewCreated(review, summary);
-                  setReviewFormOpen(false);
-                  setReviewSubmitted(true);
-                }}
-              />
-            )}
-
-            {totalProductReviews === 0 && !reviewFormOpen ? (
+            {totalProductReviews === 0 ? (
               <div className="p-4 rounded-xl bg-[#F8F4EC] dark:bg-[#0E2224] border border-[#DFD3BE] dark:border-[#24474B] text-xs text-[#555E63] dark:text-[#B5C7C4]">
                 {copy.noProductReviewsHint}
               </div>

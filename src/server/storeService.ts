@@ -23,6 +23,10 @@ export class ConflictError extends Error {
   statusCode = 409;
 }
 
+export class ForbiddenError extends Error {
+  statusCode = 403;
+}
+
 export class ValidationError extends Error {
   statusCode = 400;
 }
@@ -604,18 +608,38 @@ export async function getPublicReviewsAndSummary() {
 }
 
 export interface CreateReviewInput {
-  productId?: number | null;
+  bookingRef: string;
+  customerPhone: string;
+  productId: number;
   reviewerName: string;
   reviewerCity?: string;
   rating: number;
   title?: string;
   comment: string;
-  bookingRef?: string;
 }
 
 export async function createPublicReview(input: CreateReviewInput) {
   await ensureStarterCatalogAndSettings();
   await ensureStarterReviews();
+
+  const bookingRef = (input.bookingRef || '').trim().toUpperCase();
+  if (!bookingRef) {
+    throw new ValidationError(
+      'A valid Booking ID is required to publish a verified review.',
+    );
+  }
+
+  const normalizedPhone = normalizeIndianPhone(input.customerPhone || '');
+  if (!normalizedPhone) {
+    throw new ValidationError(
+      'Please enter your 10-digit mobile number linked to the order.',
+    );
+  }
+
+  const pid = Number(input.productId);
+  if (!Number.isInteger(pid) || pid <= 0) {
+    throw new ValidationError('Invalid outfit selected for review.');
+  }
 
   const reviewerName = input.reviewerName.trim();
   if (reviewerName.length < 2 || reviewerName.length > 60) {
@@ -636,56 +660,101 @@ export async function createPublicReview(input: CreateReviewInput) {
     );
   }
 
-  let resolvedProductId: number | null = null;
-  let productTitleSnapshot = '';
-  if (input.productId !== undefined && input.productId !== null) {
-    const pid = Number(input.productId);
-    if (!Number.isInteger(pid) || pid <= 0) {
-      throw new ValidationError('Invalid outfit selected for review.');
-    }
-    const found = await db
-      .select({ id: products.id, title: products.title })
-      .from(products)
-      .where(eq(products.id, pid))
-      .limit(1);
-    if (!found[0]) {
-      throw new ValidationError('Selected outfit was not found.');
-    }
-    resolvedProductId = found[0].id;
-    productTitleSnapshot = found[0].title;
-  }
-
-  let verifiedPurchase = false;
-  const bookingRef = (input.bookingRef || '').trim().toUpperCase();
-  if (bookingRef) {
-    const matchedBookings = await db
-      .select({ id: bookings.id, status: bookings.status })
-      .from(bookings)
-      .where(eq(bookings.bookingRef, bookingRef))
-      .limit(1);
-    const bk = matchedBookings[0];
-    if (bk && bk.status !== 'Cancelled' && bk.status !== 'Expired') {
-      verifiedPurchase = true;
-    }
-  }
-
   try {
-    const inserted = await db
-      .insert(productReviews)
-      .values({
-        productId: resolvedProductId,
-        productTitleSnapshot,
-        reviewerName,
-        reviewerCity,
-        rating,
-        title,
-        comment,
-        verifiedPurchase,
-        isFeatured: rating >= 4,
-      })
-      .returning();
+    const created = await db.transaction(async (tx) => {
+      const matchedBookings = await tx
+        .select({
+          id: bookings.id,
+          status: bookings.status,
+        })
+        .from(bookings)
+        .where(
+          and(
+            eq(bookings.bookingRef, bookingRef),
+            eq(bookings.customerPhone, normalizedPhone),
+          ),
+        )
+        .limit(1);
 
-    const created = inserted[0];
+      const bk = matchedBookings[0];
+      if (!bk) {
+        throw new ForbiddenError(
+          'No matching order was found for that Booking ID and mobile number.',
+        );
+      }
+
+      if (bk.status !== 'Delivered / Received') {
+        throw new ForbiddenError(
+          'Reviews are unlocked only after your order status is Delivered / Received.',
+        );
+      }
+
+      const matchedItems = await tx
+        .select({
+          productId: bookingItems.productId,
+          titleSnapshot: bookingItems.titleSnapshot,
+        })
+        .from(bookingItems)
+        .where(
+          and(
+            eq(bookingItems.bookingId, bk.id),
+            eq(bookingItems.productId, pid),
+          ),
+        )
+        .limit(1);
+
+      const matchedItem = matchedItems[0];
+      if (!matchedItem) {
+        throw new ForbiddenError(
+          'This outfit was not part of that delivered order.',
+        );
+      }
+
+      const existingReviews = await tx
+        .select({ id: productReviews.id })
+        .from(productReviews)
+        .where(
+          and(
+            eq(productReviews.bookingId, bk.id),
+            eq(productReviews.productId, pid),
+          ),
+        )
+        .limit(1);
+
+      if (existingReviews[0]) {
+        throw new ConflictError(
+          'You have already reviewed this outfit for this order.',
+        );
+      }
+
+      const prodRows = await tx
+        .select({ title: products.title })
+        .from(products)
+        .where(eq(products.id, pid))
+        .limit(1);
+
+      const productTitleSnapshot =
+        prodRows[0]?.title || matchedItem.titleSnapshot;
+
+      const inserted = await tx
+        .insert(productReviews)
+        .values({
+          bookingId: bk.id,
+          productId: pid,
+          productTitleSnapshot,
+          reviewerName,
+          reviewerCity,
+          rating,
+          title,
+          comment,
+          verifiedPurchase: true,
+          isFeatured: rating >= 4,
+        })
+        .returning();
+
+      return inserted[0];
+    });
+
     const summaryData = await getPublicReviewsAndSummary();
     return {
       review: {
@@ -704,6 +773,22 @@ export async function createPublicReview(input: CreateReviewInput) {
       ratingSummary: summaryData.ratingSummary,
     };
   } catch (error) {
+    if (
+      error instanceof ValidationError ||
+      error instanceof ForbiddenError ||
+      error instanceof ConflictError
+    ) {
+      throw error;
+    }
+    const pgCode =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code)
+        : '';
+    if (pgCode === '23505') {
+      throw new ConflictError(
+        'You have already reviewed this outfit for this order.',
+      );
+    }
     console.error('Database error in createPublicReview:', error);
     throw new Error('Could not save your review. Please try again.', {
       cause: error,
@@ -1013,47 +1098,99 @@ export async function createBookingTransactional(input: CreateBookingInput) {
   return created;
 }
 
-export async function trackSingleBooking(rawRef: string, rawPhone: string) {
+export async function trackBookingsLookup(rawPhone: string, rawRef?: string) {
   await ensureStarterCatalogAndSettings();
   await expireStaleBookings();
 
-  const bookingRef = rawRef.trim().toUpperCase();
   const normalizedPhone = normalizeIndianPhone(rawPhone);
-
-  if (!bookingRef || !normalizedPhone) {
-    return null;
+  if (!normalizedPhone) {
+    throw new ValidationError(
+      'Please enter a valid 10-digit Indian mobile number.',
+    );
   }
+
+  const bookingRef = (rawRef || '').trim().toUpperCase();
 
   try {
     const matched = await db
       .select()
       .from(bookings)
       .where(
-        and(
-          eq(bookings.bookingRef, bookingRef),
-          eq(bookings.customerPhone, normalizedPhone),
-        ),
-      );
+        bookingRef
+          ? and(
+              eq(bookings.bookingRef, bookingRef),
+              eq(bookings.customerPhone, normalizedPhone),
+            )
+          : eq(bookings.customerPhone, normalizedPhone),
+      )
+      .orderBy(desc(bookings.createdAt))
+      .limit(20);
 
-    const booking = matched[0];
-    if (!booking) {
-      return null;
+    if (matched.length === 0) {
+      return [];
     }
 
-    const items = await db
-      .select({
-        productId: bookingItems.productId,
-        titleSnapshot: bookingItems.titleSnapshot,
-        colorVariantId: bookingItems.colorVariantId,
-        colorName: bookingItems.colorName,
-        colorHex: bookingItems.colorHex,
-        unitPriceInr: bookingItems.unitPriceInr,
-        quantity: bookingItems.quantity,
-      })
-      .from(bookingItems)
-      .where(eq(bookingItems.bookingId, booking.id));
+    const bookingIds = matched.map((b) => b.id);
+    const [allItems, reviewedRows] = await Promise.all([
+      db
+        .select({
+          bookingId: bookingItems.bookingId,
+          productId: bookingItems.productId,
+          titleSnapshot: bookingItems.titleSnapshot,
+          colorVariantId: bookingItems.colorVariantId,
+          colorName: bookingItems.colorName,
+          colorHex: bookingItems.colorHex,
+          unitPriceInr: bookingItems.unitPriceInr,
+          quantity: bookingItems.quantity,
+        })
+        .from(bookingItems)
+        .where(inArray(bookingItems.bookingId, bookingIds)),
+      db
+        .select({
+          bookingId: productReviews.bookingId,
+          productId: productReviews.productId,
+        })
+        .from(productReviews)
+        .where(inArray(productReviews.bookingId, bookingIds)),
+    ]);
 
-    return {
+    const reviewedSet = new Set<string>();
+    for (const r of reviewedRows) {
+      if (r.bookingId !== null && r.productId !== null) {
+        reviewedSet.add(`${r.bookingId}::${r.productId}`);
+      }
+    }
+
+    const itemsByBooking = new Map<
+      number,
+      {
+        productId: number;
+        titleSnapshot: string;
+        colorVariantId: string | null;
+        colorName: string | null;
+        colorHex: string | null;
+        unitPriceInr: number;
+        quantity: number;
+        alreadyReviewed: boolean;
+      }[]
+    >();
+
+    for (const item of allItems) {
+      const list = itemsByBooking.get(item.bookingId) ?? [];
+      list.push({
+        productId: item.productId,
+        titleSnapshot: item.titleSnapshot,
+        colorVariantId: item.colorVariantId,
+        colorName: item.colorName,
+        colorHex: item.colorHex,
+        unitPriceInr: item.unitPriceInr,
+        quantity: item.quantity,
+        alreadyReviewed: reviewedSet.has(`${item.bookingId}::${item.productId}`),
+      });
+      itemsByBooking.set(item.bookingId, list);
+    }
+
+    return matched.map((booking) => ({
       bookingRef: booking.bookingRef,
       customerName: booking.customerName,
       deliveryMode: booking.deliveryMode,
@@ -1064,10 +1201,10 @@ export async function trackSingleBooking(rawRef: string, rawPhone: string) {
       status: booking.status,
       expiresAt: booking.expiresAt,
       createdAt: booking.createdAt,
-      items,
-    };
+      items: itemsByBooking.get(booking.id) ?? [],
+    }));
   } catch (error) {
-    console.error('Database error in trackSingleBooking:', error);
+    console.error('Database error in trackBookingsLookup:', error);
     throw new Error('Failed to check booking status.', { cause: error });
   }
 }
@@ -1408,7 +1545,7 @@ export async function deleteOrArchiveOwnerProduct(productId: number) {
 
 export async function updateOwnerBookingStatus(
   bookingId: number,
-  nextStatus: 'Confirmed' | 'Completed' | 'Cancelled',
+  nextStatus: 'Confirmed' | 'Delivered / Received' | 'Completed' | 'Cancelled',
 ) {
   return db.transaction(async (tx) => {
     const now = new Date();
@@ -1533,10 +1670,13 @@ export async function updateOwnerBookingStatus(
       return updated[0];
     }
 
-    if (current.status === 'Confirmed' && nextStatus === 'Completed') {
+    if (
+      current.status === 'Confirmed' &&
+      (nextStatus === 'Delivered / Received' || nextStatus === 'Completed')
+    ) {
       const updated = await tx
         .update(bookings)
-        .set({ status: 'Completed', updatedAt: now })
+        .set({ status: 'Delivered / Received', updatedAt: now })
         .where(eq(bookings.id, bookingId))
         .returning();
       return updated[0];

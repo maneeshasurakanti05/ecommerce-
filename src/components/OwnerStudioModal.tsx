@@ -338,7 +338,7 @@ export function OwnerStudioModal({
 
   const handleBookingStatus = async (
     bookingId: number,
-    status: 'Confirmed' | 'Completed' | 'Cancelled',
+    status: 'Confirmed' | 'Delivered / Received' | 'Cancelled',
   ) => {
     setErrorMsg('');
     setStatusNotice('');
@@ -688,11 +688,14 @@ export function OwnerStudioModal({
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    void handleBookingStatus(booking.id!, 'Completed')
+                                    void handleBookingStatus(
+                                      booking.id!,
+                                      'Delivered / Received',
+                                    )
                                   }
                                   className="min-h-[44px] px-4 rounded-xl bg-[#134E52] dark:bg-[#2A8C92] dark:border dark:border-[#D4844A]/45 text-[#FFFDF9] text-xs font-semibold"
                                 >
-                                  Mark Completed
+                                  Mark Delivered / Received
                                 </button>
                                 <button
                                   type="button"

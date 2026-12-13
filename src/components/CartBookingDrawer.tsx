@@ -4,6 +4,7 @@ import {
   ChevronDown,
   MessageCircle,
   Minus,
+  PackageCheck,
   Plus,
   ShoppingBag,
   Trash2,
@@ -34,6 +35,7 @@ interface CartBookingDrawerProps {
   ) => void;
   onRemoveItem: (productId: number, colorVariantId?: string | null) => void;
   onBookingSuccess: (booking: BookingRecord) => void;
+  onOpenTrackBookings?: (bookingRef?: string, phone?: string) => void;
 }
 
 export function CartBookingDrawer({
@@ -46,9 +48,11 @@ export function CartBookingDrawer({
   onUpdateQty,
   onRemoveItem,
   onBookingSuccess,
+  onOpenTrackBookings,
 }: CartBookingDrawerProps) {
   const copy = UI_COPY[lang];
   const [receipt, setReceipt] = useState<BookingRecord | null>(null);
+  const [receiptPhone, setReceiptPhone] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [showDeliveryOptions, setShowDeliveryOptions] = useState(false);
@@ -170,6 +174,7 @@ export function CartBookingDrawer({
         return;
       }
 
+      setReceiptPhone(customerPhone.trim());
       setReceipt(data.booking);
       onBookingSuccess(data.booking);
       setCustomerName('');
@@ -301,15 +306,32 @@ export function CartBookingDrawer({
                   `Verified Total: ₹${receipt.totalAmountInr.toLocaleString('en-IN')}`,
                 ];
                 return (
-                  <a
-                    href={buildWhatsappHref(summaryLines.join('\n'))}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full min-h-[52px] px-4 rounded-xl bg-[#1A6356] text-[#FFFDF9] font-semibold text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm hover:opacity-95 active:scale-[0.99] transition-all"
-                  >
-                    <MessageCircle className="w-5 h-5 shrink-0" />
-                    <span>{copy.sendBookingWhatsapp}</span>
-                  </a>
+                  <div className="space-y-2.5">
+                    <a
+                      href={buildWhatsappHref(summaryLines.join('\n'))}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full min-h-[52px] px-4 rounded-xl bg-[#1A6356] text-[#FFFDF9] font-semibold text-sm sm:text-base flex items-center justify-center gap-2 shadow-sm hover:opacity-95 active:scale-[0.99] transition-all"
+                    >
+                      <MessageCircle className="w-5 h-5 shrink-0" />
+                      <span>{copy.sendBookingWhatsapp}</span>
+                    </a>
+                    {onOpenTrackBookings && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const ref = receipt.bookingRef;
+                          const phone = receiptPhone;
+                          handleClose();
+                          onOpenTrackBookings(ref, phone);
+                        }}
+                        className="w-full min-h-[46px] px-4 rounded-xl border border-[#134E52] dark:border-[#D4844A]/55 bg-[#FFFDF9] dark:bg-[#0E2224] text-[#134E52] dark:text-[#D4844A] font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 hover:bg-[#EFE8DA] dark:hover:bg-[#102629] transition-colors"
+                      >
+                        <PackageCheck className="w-4 h-4 shrink-0" />
+                        <span>{copy.navTrack}</span>
+                      </button>
+                    )}
+                  </div>
                 );
               })()}
             </div>

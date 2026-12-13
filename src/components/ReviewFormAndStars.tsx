@@ -3,7 +3,6 @@ import { Check, ShieldCheck, Star } from 'lucide-react';
 import { UI_COPY } from '../i18n/translations';
 import type {
   Language,
-  Product,
   ProductReview,
   RatingSummary,
 } from '../types/store';
@@ -44,27 +43,29 @@ export function StarRatingRow({
 
 interface ReviewSubmissionFormProps {
   lang: Language;
-  fixedProductId?: number | null;
-  products?: Product[];
+  bookingRef: string;
+  customerPhone: string;
+  productId: number;
+  productTitle: string;
+  defaultReviewerName?: string;
   onSuccess: (review: ProductReview, ratingSummary: RatingSummary) => void;
   onCancel: () => void;
 }
 
 export function ReviewSubmissionForm({
   lang,
-  fixedProductId = null,
-  products = [],
+  bookingRef,
+  customerPhone,
+  productId,
+  productTitle,
+  defaultReviewerName = '',
   onSuccess,
   onCancel,
 }: ReviewSubmissionFormProps) {
   const copy = UI_COPY[lang];
   const [rating, setRating] = useState<number>(5);
-  const [selectedProductId, setSelectedProductId] = useState<string>(
-    fixedProductId ? String(fixedProductId) : '',
-  );
-  const [reviewerName, setReviewerName] = useState('');
+  const [reviewerName, setReviewerName] = useState(defaultReviewerName);
   const [reviewerCity, setReviewerCity] = useState('');
-  const [bookingRef, setBookingRef] = useState('');
   const [title, setTitle] = useState('');
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -76,36 +77,30 @@ export function ReviewSubmissionForm({
     setSubmitting(true);
 
     try {
-      const targetProductId =
-        fixedProductId !== null
-          ? fixedProductId
-          : selectedProductId
-            ? Number(selectedProductId)
-            : null;
-
       const res = await fetch('/api/reviews', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          productId: targetProductId,
+          bookingRef,
+          customerPhone,
+          productId,
           reviewerName,
           reviewerCity,
           rating,
           title,
           comment,
-          bookingRef,
         }),
       });
 
       const data = await res.json();
       if (!res.ok) {
-        setErrorMsg(data.error || 'Could not publish review. Please check fields.');
+        setErrorMsg(
+          data.error || 'Could not publish review. Please check fields.',
+        );
         return;
       }
 
-      setReviewerName('');
       setReviewerCity('');
-      setBookingRef('');
       setTitle('');
       setComment('');
       onSuccess(data.review, data.ratingSummary);
@@ -119,14 +114,23 @@ export function ReviewSubmissionForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-2xl border border-[#DFD3BE] dark:border-[#24474B] bg-[#F8F4EC] dark:bg-[#0E2224] p-4 sm:p-5 space-y-4"
+      className="rounded-2xl border border-[#B86B35]/50 dark:border-[#D4844A]/50 bg-[#F8F4EC] dark:bg-[#0E2224] p-4 space-y-3.5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-semibold text-[#222629] dark:text-[#F5EFE6]">
-          {copy.reviewRatingLabel}
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#DFD3BE] dark:border-[#24474B]">
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold text-[#1A6356] dark:text-[#7ED6C5] inline-flex items-center gap-1">
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {copy.verifiedBuyer} · {bookingRef}
+            </span>
+          </p>
+          <p className="text-sm font-semibold text-[#222629] dark:text-[#F5EFE6] truncate">
+            {productTitle}
+          </p>
+        </div>
+
         <div
-          className="inline-flex items-center gap-1"
+          className="inline-flex items-center gap-0.5"
           role="radiogroup"
           aria-label={copy.reviewRatingLabel}
         >
@@ -140,10 +144,10 @@ export function ReviewSubmissionForm({
                 aria-checked={rating === star}
                 aria-label={copy.starsLabel(star)}
                 onClick={() => setRating(star)}
-                className="min-h-[44px] min-w-[40px] px-1 rounded-lg flex items-center justify-center hover:bg-[#EFE8DA] dark:hover:bg-[#153033] transition-colors"
+                className="min-h-[40px] min-w-[36px] px-0.5 rounded-lg flex items-center justify-center hover:bg-[#EFE8DA] dark:hover:bg-[#153033] transition-colors"
               >
                 <Star
-                  className={`w-6 h-6 transition-transform ${
+                  className={`w-5 h-5 transition-transform ${
                     active
                       ? 'fill-[#B86B35] text-[#B86B35] dark:fill-[#D4844A] dark:text-[#D4844A] scale-105'
                       : 'text-[#DFD3BE] dark:text-[#24474B]'
@@ -174,7 +178,7 @@ export function ReviewSubmissionForm({
             value={reviewerName}
             onChange={(e) => setReviewerName(e.target.value)}
             placeholder={copy.reviewNamePlaceholder}
-            className="w-full min-h-[44px] px-3 rounded-xl border border-[#DFD3BE] dark:border-[#24474B] bg-[#FFFDF9] dark:bg-[#153033] text-base sm:text-sm text-[#222629] dark:text-[#F5EFE6] placeholder:text-[#555E63]/70 dark:placeholder:text-[#B5C7C4]/60 focus:outline-none focus:border-[#134E52] dark:focus:border-[#D4844A]"
+            className="w-full min-h-[42px] px-3 rounded-xl border border-[#DFD3BE] dark:border-[#24474B] bg-[#FFFDF9] dark:bg-[#153033] text-base sm:text-sm text-[#222629] dark:text-[#F5EFE6] placeholder:text-[#555E63]/70 dark:placeholder:text-[#B5C7C4]/60 focus:outline-none focus:border-[#134E52] dark:focus:border-[#D4844A]"
           />
         </div>
 
@@ -188,43 +192,7 @@ export function ReviewSubmissionForm({
             value={reviewerCity}
             onChange={(e) => setReviewerCity(e.target.value)}
             placeholder={copy.reviewCityPlaceholder}
-            className="w-full min-h-[44px] px-3 rounded-xl border border-[#DFD3BE] dark:border-[#24474B] bg-[#FFFDF9] dark:bg-[#153033] text-base sm:text-sm text-[#222629] dark:text-[#F5EFE6] placeholder:text-[#555E63]/70 dark:placeholder:text-[#B5C7C4]/60 focus:outline-none focus:border-[#134E52] dark:focus:border-[#D4844A]"
-          />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {fixedProductId === null && products.length > 0 && (
-          <div>
-            <label className="block text-xs font-medium text-[#222629] dark:text-[#F5EFE6] mb-1">
-              {copy.reviewOutfitLabel}
-            </label>
-            <select
-              value={selectedProductId}
-              onChange={(e) => setSelectedProductId(e.target.value)}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-[#DFD3BE] dark:border-[#24474B] bg-[#FFFDF9] dark:bg-[#153033] text-base sm:text-sm text-[#222629] dark:text-[#F5EFE6] focus:outline-none focus:border-[#134E52] dark:focus:border-[#D4844A]"
-            >
-              <option value="">{copy.reviewGeneralOption}</option>
-              {products.map((prod) => (
-                <option key={prod.id} value={String(prod.id)}>
-                  {prod.title}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        <div className={fixedProductId !== null || products.length === 0 ? 'sm:col-span-2' : ''}>
-          <label className="block text-xs font-medium text-[#222629] dark:text-[#F5EFE6] mb-1">
-            {copy.reviewBookingRefLabel}
-          </label>
-          <input
-            type="text"
-            maxLength={20}
-            value={bookingRef}
-            onChange={(e) => setBookingRef(e.target.value)}
-            placeholder={copy.reviewBookingRefPlaceholder}
-            className="w-full min-h-[44px] px-3 rounded-xl border border-[#DFD3BE] dark:border-[#24474B] bg-[#FFFDF9] dark:bg-[#153033] text-base sm:text-sm text-[#222629] dark:text-[#F5EFE6] placeholder:text-[#555E63]/70 dark:placeholder:text-[#B5C7C4]/60 focus:outline-none focus:border-[#134E52] dark:focus:border-[#D4844A]"
+            className="w-full min-h-[42px] px-3 rounded-xl border border-[#DFD3BE] dark:border-[#24474B] bg-[#FFFDF9] dark:bg-[#153033] text-base sm:text-sm text-[#222629] dark:text-[#F5EFE6] placeholder:text-[#555E63]/70 dark:placeholder:text-[#B5C7C4]/60 focus:outline-none focus:border-[#134E52] dark:focus:border-[#D4844A]"
           />
         </div>
       </div>
@@ -239,7 +207,7 @@ export function ReviewSubmissionForm({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder={copy.reviewTitlePlaceholder}
-          className="w-full min-h-[44px] px-3 rounded-xl border border-[#DFD3BE] dark:border-[#24474B] bg-[#FFFDF9] dark:bg-[#153033] text-base sm:text-sm text-[#222629] dark:text-[#F5EFE6] placeholder:text-[#555E63]/70 dark:placeholder:text-[#B5C7C4]/60 focus:outline-none focus:border-[#134E52] dark:focus:border-[#D4844A]"
+          className="w-full min-h-[42px] px-3 rounded-xl border border-[#DFD3BE] dark:border-[#24474B] bg-[#FFFDF9] dark:bg-[#153033] text-base sm:text-sm text-[#222629] dark:text-[#F5EFE6] placeholder:text-[#555E63]/70 dark:placeholder:text-[#B5C7C4]/60 focus:outline-none focus:border-[#134E52] dark:focus:border-[#D4844A]"
         />
       </div>
 
@@ -259,18 +227,18 @@ export function ReviewSubmissionForm({
         />
       </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
         <button
           type="button"
           onClick={onCancel}
-          className="min-h-[44px] px-4 py-2 rounded-xl border border-[#DFD3BE] dark:border-[#24474B] bg-[#FFFDF9] dark:bg-[#153033] text-xs sm:text-sm font-semibold text-[#222629] dark:text-[#F5EFE6] hover:border-[#B86B35] dark:hover:border-[#D4844A] transition-colors"
+          className="min-h-[42px] px-4 py-2 rounded-xl border border-[#DFD3BE] dark:border-[#24474B] bg-[#FFFDF9] dark:bg-[#153033] text-xs font-semibold text-[#222629] dark:text-[#F5EFE6] hover:border-[#B86B35] dark:hover:border-[#D4844A] transition-colors"
         >
           {copy.cancelReviewBtn}
         </button>
         <button
           type="submit"
           disabled={submitting}
-          className="min-h-[44px] px-5 py-2 rounded-xl bg-[#134E52] hover:bg-[#0E3C3F] dark:bg-[#2A8C92] dark:hover:bg-[#23777C] dark:border dark:border-[#D4844A]/45 text-[#FFFDF9] text-xs sm:text-sm font-semibold disabled:opacity-55 transition-colors inline-flex items-center gap-1.5"
+          className="min-h-[42px] px-4 py-2 rounded-xl bg-[#134E52] hover:bg-[#0E3C3F] dark:bg-[#2A8C92] dark:hover:bg-[#23777C] dark:border dark:border-[#D4844A]/45 text-[#FFFDF9] text-xs font-semibold disabled:opacity-55 transition-colors inline-flex items-center gap-1.5"
         >
           <Check className="w-4 h-4" />
           <span>
@@ -306,7 +274,7 @@ export function VerifiedAuthorLine({
           <span>{review.reviewerCity}</span>
         </>
       )}
-      {review.verifiedPurchase && (
+      {review.verifiedPurchase !== false && (
         <>
           <span aria-hidden="true">·</span>
           <span className="inline-flex items-center gap-1 text-[#1A6356] dark:text-[#7ED6C5] font-medium">

@@ -16,6 +16,7 @@ import {
   MapPin,
   MessageCircle,
   Moon,
+  PackageCheck,
   Phone,
   Ruler,
   Search,
@@ -38,6 +39,7 @@ import { HeroBannerSlider } from './components/HeroBannerSlider';
 import { OwnerStudioModal } from './components/OwnerStudioModal';
 import { ProductDetailSheet } from './components/ProductDetailSheet';
 import { SizeGuideModal, type SizeGuideTab } from './components/SizeGuideModal';
+import { TrackBookingsModal } from './components/TrackBookingsModal';
 import { WishlistDrawer } from './components/WishlistDrawer';
 import { CATEGORY_LABELS, UI_COPY } from './i18n/translations';
 import { auth, authFetch } from './lib/firebase';
@@ -142,6 +144,15 @@ export default function App() {
   const [ownerNewCount, setOwnerNewCount] = useState<number | null>(null);
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
   const [sizeGuideTab, setSizeGuideTab] = useState<SizeGuideTab>('sarees');
+  const [trackOpen, setTrackOpen] = useState(false);
+  const [trackPrefillPhone, setTrackPrefillPhone] = useState('');
+  const [trackPrefillRef, setTrackPrefillRef] = useState('');
+
+  const openTrackBookings = (bookingRef = '', phone = '') => {
+    if (bookingRef) setTrackPrefillRef(bookingRef);
+    if (phone) setTrackPrefillPhone(phone);
+    setTrackOpen(true);
+  };
 
   const openSizeGuide = (tab: SizeGuideTab = 'sarees') => {
     setSizeGuideTab(tab);
@@ -755,6 +766,14 @@ export default function App() {
             </a>
             <button
               type="button"
+              onClick={() => openTrackBookings()}
+              className="hover:text-[#134E52] dark:hover:text-[#D4844A] transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1"
+            >
+              <PackageCheck className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
+              <span>{copy.navTrack}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setWishlistOpen(true)}
               className="hover:text-[#134E52] dark:hover:text-[#D4844A] transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1"
             >
@@ -1256,7 +1275,7 @@ export default function App() {
             const matched = products.find((p) => p.id === productId);
             if (matched) handleSelectProduct(matched);
           }}
-          onReviewCreated={handleReviewCreated}
+          onOpenTrackBookings={() => openTrackBookings()}
         />
 
         {/* About Our Shop & Policies */}
@@ -1329,6 +1348,14 @@ export default function App() {
               </a>
               <button
                 type="button"
+                onClick={() => openTrackBookings()}
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-[#DFD3BE] dark:border-[#24474B] bg-[#F8F4EC] dark:bg-[#0E2224] text-[#134E52] dark:text-[#D4844A] text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:border-[#B86B35] dark:hover:border-[#D4844A] transition-colors"
+              >
+                <PackageCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>{copy.navTrack}</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => openSizeGuide('sarees')}
                 className="min-h-[44px] px-4 py-2 rounded-xl border border-[#DFD3BE] dark:border-[#24474B] bg-[#F8F4EC] dark:bg-[#0E2224] text-[#134E52] dark:text-[#D4844A] text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:border-[#B86B35] dark:hover:border-[#D4844A] transition-colors"
               >
@@ -1359,7 +1386,7 @@ export default function App() {
 
       {/* Mobile Thumb-Zone Bottom Bar (<= 9% of viewport height) */}
       <nav
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#FFFDF9]/95 dark:bg-[#0E2224]/95 backdrop-blur-md border-t border-[#DFD3BE] dark:border-[#D4844A]/35 grid grid-cols-4 items-center pb-[env(safe-area-inset-bottom)]"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#FFFDF9]/95 dark:bg-[#0E2224]/95 backdrop-blur-md border-t border-[#DFD3BE] dark:border-[#D4844A]/35 grid grid-cols-5 items-center pb-[env(safe-area-inset-bottom)]"
         aria-label="Mobile Navigation"
       >
         <a
@@ -1371,6 +1398,16 @@ export default function App() {
             {copy.navShop}
           </span>
         </a>
+        <button
+          type="button"
+          onClick={() => openTrackBookings()}
+          className="min-h-[60px] px-1 flex flex-col items-center justify-center text-[#222629] dark:text-[#F5EFE6] gap-0.5 active:scale-95 transition-transform"
+        >
+          <PackageCheck className="w-5 h-5" />
+          <span className="text-[10px] font-medium whitespace-nowrap truncate max-w-full">
+            {copy.navTrack}
+          </span>
+        </button>
         <button
           type="button"
           onClick={() => setWishlistOpen(true)}
@@ -1422,7 +1459,7 @@ export default function App() {
         </a>
       </nav>
 
-      {/* Detail Sheet, Wishlist Drawer, Cart & Booking Drawer, Owner Studio */}
+      {/* Detail Sheet, Wishlist Drawer, Cart & Booking Drawer, Track Bookings, Owner Studio */}
       <ProductDetailSheet
         product={selectedProduct}
         initialColorVariantId={selectedColorVariantId}
@@ -1440,7 +1477,6 @@ export default function App() {
         onAddToCart={addToCart}
         onBookNow={handleBookNowFromDetail}
         onToggleWishlist={toggleWishlist}
-        onReviewCreated={handleReviewCreated}
         onOpenSizeGuide={openSizeGuide}
       />
 
@@ -1468,6 +1504,16 @@ export default function App() {
           setCart([]);
           void fetchStorefront();
         }}
+        onOpenTrackBookings={(ref, phone) => openTrackBookings(ref, phone)}
+      />
+
+      <TrackBookingsModal
+        open={trackOpen}
+        lang={lang}
+        prefillRef={trackPrefillRef}
+        prefillPhone={trackPrefillPhone}
+        onClose={() => setTrackOpen(false)}
+        onReviewCreated={handleReviewCreated}
       />
 
       <OwnerStudioModal

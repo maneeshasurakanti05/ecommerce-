@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { ArrowRight, Check, MessageSquarePlus } from 'lucide-react';
+import { ArrowRight, PackageCheck } from 'lucide-react';
 import { UI_COPY } from '../i18n/translations';
 import type {
   Language,
@@ -7,11 +6,7 @@ import type {
   ProductReview,
   RatingSummary,
 } from '../types/store';
-import {
-  ReviewSubmissionForm,
-  StarRatingRow,
-  VerifiedAuthorLine,
-} from './ReviewFormAndStars';
+import { StarRatingRow, VerifiedAuthorLine } from './ReviewFormAndStars';
 
 interface CustomerReviewsSectionProps {
   lang: Language;
@@ -19,7 +14,7 @@ interface CustomerReviewsSectionProps {
   reviews: ProductReview[];
   ratingSummary: RatingSummary;
   onSelectProductById: (productId: number) => void;
-  onReviewCreated: (review: ProductReview, summary: RatingSummary) => void;
+  onOpenTrackBookings: () => void;
 }
 
 export function CustomerReviewsSection({
@@ -28,12 +23,9 @@ export function CustomerReviewsSection({
   reviews,
   ratingSummary,
   onSelectProductById,
-  onReviewCreated,
+  onOpenTrackBookings,
 }: CustomerReviewsSectionProps) {
   const copy = UI_COPY[lang];
-  const [formOpen, setFormOpen] = useState(false);
-  const [justSubmitted, setJustSubmitted] = useState(false);
-
   const visibleReviews = reviews.slice(0, 6);
 
   return (
@@ -105,46 +97,20 @@ export function CustomerReviewsSection({
               })}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="pt-1">
               <button
                 type="button"
-                onClick={() => {
-                  setFormOpen((v) => !v);
-                  setJustSubmitted(false);
-                }}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#134E52] hover:bg-[#0E3C3F] dark:bg-[#2A8C92] dark:hover:bg-[#23777C] dark:border dark:border-[#D4844A]/45 text-[#FFFDF9] text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+                onClick={onOpenTrackBookings}
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-[#134E52] dark:border-[#D4844A]/60 text-[#134E52] dark:text-[#D4844A] hover:bg-[#EFE8DA] dark:hover:bg-[#0E2224] text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap"
               >
-                <MessageSquarePlus className="w-4 h-4 shrink-0" />
-                <span>
-                  {formOpen ? copy.cancelReviewBtn : copy.writeReviewBtn}
-                </span>
+                <PackageCheck className="w-4 h-4 shrink-0" />
+                <span>{copy.trackToReviewAction}</span>
               </button>
-
-              {justSubmitted && (
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1A6356] dark:text-[#7ED6C5]">
-                  <Check className="w-4 h-4 shrink-0" />
-                  <span>{copy.reviewSuccessMsg}</span>
-                </span>
-              )}
             </div>
           </div>
         </div>
 
-        {/* Inline Review Submission Form */}
-        {formOpen && (
-          <ReviewSubmissionForm
-            lang={lang}
-            products={products}
-            onCancel={() => setFormOpen(false)}
-            onSuccess={(review, summary) => {
-              onReviewCreated(review, summary);
-              setFormOpen(false);
-              setJustSubmitted(true);
-            }}
-          />
-        )}
-
-        {/* Shopper Testimonials Grid */}
+        {/* Verified Shopper Testimonials Grid */}
         {visibleReviews.length > 0 && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
             {visibleReviews.map((review) => {

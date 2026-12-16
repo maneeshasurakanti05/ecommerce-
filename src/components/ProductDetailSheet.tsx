@@ -312,20 +312,35 @@ export function ProductDetailSheet({
 
   const cleanWa = whatsappNumber.replace(/\D/g, '');
   const waDigits = cleanWa.length === 10 ? `91${cleanWa}` : cleanWa;
+  const targetWaDigits = waDigits || '919441495722';
   const outfitTitleForWa = selectedVariant
     ? `${product.title} — ${selectedVariant.name}`
     : product.title;
-  const buildWaUrl = (message: string) =>
-    waDigits
-      ? `https://wa.me/${waDigits}?text=${encodeURIComponent(message)}`
-      : `https://wa.me/?text=${encodeURIComponent(message)}`;
+  const rawPrimaryImageUrl =
+    (selectedVariant?.imageUrl?.trim()
+      ? selectedVariant.imageUrl.trim()
+      : product.mainImageUrl?.trim()) || '';
 
-  const askWaHref = buildWaUrl(
-    `Namaste! I would like to ask about "${outfitTitleForWa}" (₹${product.priceInr.toLocaleString('en-IN')}) from Chandhamama Sarees & Dresses.`,
-  );
-  const restockWaHref = buildWaUrl(
-    `Namaste! "${outfitTitleForWa}" (₹${product.priceInr.toLocaleString('en-IN')}) is currently sold out / reserved. Could you please let me know when it will be restocked at Chandhamama Sarees & Dresses?`,
-  );
+  const buildWaUrl = (message: string) =>
+    `https://wa.me/${targetWaDigits}?text=${encodeURIComponent(message)}`;
+
+  const formattedPrice = product.priceInr.toLocaleString('en-IN');
+
+  const askMessage = [
+    `Hi Chandhamama Sarees & Dresses! I'm interested in this outfit:`,
+    `*${outfitTitleForWa}* (${product.category}) – ₹${formattedPrice}`,
+    `Is it available?`,
+    ...(rawPrimaryImageUrl ? [`Photo:\n${rawPrimaryImageUrl}`] : []),
+  ].join('\n');
+
+  const restockMessage = [
+    `Hi Chandhamama Sarees & Dresses! Could you let me know when this outfit will be restocked?`,
+    `*${outfitTitleForWa}* (${product.category}) – ₹${formattedPrice}`,
+    ...(rawPrimaryImageUrl ? [`Photo:\n${rawPrimaryImageUrl}`] : []),
+  ].join('\n');
+
+  const askWaHref = buildWaUrl(askMessage);
+  const restockWaHref = buildWaUrl(restockMessage);
 
   const handleShareOutfit = async () => {
     const shareText = `${outfitTitleForWa} — ₹${product.priceInr.toLocaleString('en-IN')} at Chandhamama Sarees & Dresses`;
